@@ -14,7 +14,7 @@
   const PALETTE = ['#2563eb','#e11d48','#059669','#7c3aed','#ea580c','#0891b2','#a16207','#db2777','#4d7c0f','#475569'];
   let state = readState();
   let map, geoLayer, features = [], featureById = new Map(), currentArea = null, selectedColor = PALETTE[0], filter = 'all', search = '';
-  let supabaseClient = null, currentUser = null, currentProfile = null, actionReports = [], selectedAreaIds = new Set(), reportDrafts = new Map(), profileCache = new Map(), reportsChannel = null, reportMarkers = null, authMode = 'login';
+  let supabaseClient = null, currentUser = null, currentProfile = null, actionReports = [], selectedAreaIds = new Set(), reportDrafts = new Map(), profileCache = new Map(), reportsChannel = null, reportMarkers = null, accessNotice = '';
   let toastTimer;
   const $ = (id) => document.getElementById(id);
 
@@ -227,21 +227,10 @@
     const cfg=window.CONFIAUTO_SUPABASE_CONFIG||{};
     return !!(window.supabase?.createClient && /^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(cfg.url||'') && cfg.anonKey && !cfg.anonKey.includes('COLE_'));
   }
-  function showAuth(message='Entre com seu e-mail e senha.') {
-    $('loginMessage').textContent=message; $('loginError').textContent='';
+  function showAuth(message='') {
+    $('loginMessage').textContent=message||accessNotice||'Entre com seu e-mail e senha.'; $('loginError').textContent='';
     $('loginError').classList.remove('is-success');
     if(!$('loginDialog').open) $('loginDialog').showModal();
-  }
-  function setAuthMode(mode) {
-    authMode=mode;
-    const signup=mode==='signup';
-    $('loginFields').hidden=signup; $('signupFields').hidden=!signup;
-    $('loginEmail').required=!signup; $('loginPassword').required=!signup;
-    $('signupName').required=signup; $('signupTeam').required=signup; $('signupEmail').required=signup; $('signupPassword').required=signup;
-    $('authHeading').textContent=signup?'Criar cadastro de consultor':'Entrar no painel';
-    $('loginMessage').textContent=signup?'Crie seu acesso e escolha sua equipe. Seu perfil será cadastrado como consultor.':'Entre com seu e-mail e senha.';
-    $('loginSubmit').textContent=signup?'Criar cadastro':'Entrar'; $('forgotPasswordBtn').hidden=signup;
-    $('toggleSignupBtn').hidden=signup; $('toggleLoginBtn').hidden=!signup; $('loginError').textContent=''; $('loginError').classList.remove('is-success');
   }
   function initials(name='') { return name.trim().split(/\s+/).slice(0,2).map(part=>part[0]||'').join('').toUpperCase()||'C'; }
   function avatarMarkup(profile,size='') {
@@ -276,9 +265,9 @@
     if(data?.length){state.teams=data.map(team=>({...team,reps:[]}));save();}
   }
   function renderSupervisorList(profiles) {
-    $('supervisorList').innerHTML=profiles.filter(p=>p.role==='supervisor'||p.role==='consultant').map(profile=>{
+    $('supervisorList').innerHTML=profiles.filter(p=>p.role==='supervisor').map(profile=>{
       const team=state.teams.find(t=>t.id===profile.team_id);
-      return `<article class="supervisor-card">${avatarMarkup(profile,'small')}<div><strong>${esc(profile.full_name)}</strong><span>${profile.role==='consultant'?'Consultor':'Supervisor'} · ${esc(team?.name||'Sem equipe')}</span></div></article>`;
+      return `<article class="supervisor-card">${avatarMarkup(profile,'small')}<div><strong>${esc(profile.full_name)}</strong><span>Supervisor · ${esc(team?.name||'Sem equipe')}</span></div></article>`;
     }).join('')||'<div class="empty-list">Nenhum usuário de equipe cadastrado.</div>';
   }
   async function refreshReports() {
@@ -299,8 +288,9 @@
     if(!actionReports.length){feed.innerHTML='<div class="empty-list">Nenhuma ação registrada para este período.</div>';return;}
     feed.innerHTML=actionReports.map(report=>{
       const team=state.teams.find(t=>t.id===report.profile?.team_id);
-      const names=(report.consultants||[]).join(', ')||'Sem consultores informados';
-      return `<button class="report-card" type="button" data-report-id="${esc(report.id)}"><span class="report-card-top"><strong>${esc(report.area_name)}</strong><time>${esc(new Date(`${report.action_date}T12:00:00`).toLocaleDateString('pt-BR'))}</time></span><span class="report-person">${esc(report.profile?.full_name||'Supervisor')} · ${esc(team?.name||'Sem equipe')}</span><span class="report-consultants">${esc(names)}</span>${report.observation?`<span class="report-observation">${esc(report.observation)}</span>`:''}</button>`;
+      const names=(report.consultants||[]).join(', ')||'Sem integrantes informados';
+      const commitments=report.contracts_target!=null||report.quotes_target!=null?`<span class="report-consultants">Meta: ${Number(report.contracts_target||0)} contratos · ${Number(report.quotes_target||0)} cotações</span>`:'';
+      return `<button class="report-card" type="button" data-report-id="${esc(report.id)}"><span class="report-card-top"><strong>${esc(report.area_name)}</strong><time>${esc(new Date(`${report.action_date}T12:00:00`).toLocaleDateString('pt-BR'))}</time></span><span class="report-person">${esc(report.profile?.full_name||'Supervisor')} · ${esc(team?.name||'Sem equipe')}</span><span class="report-consultants">${esc(names)}</span>${commitments}${report.action_plan?`<span class="report-observation"><b>Ação:</b> ${esc(report.action_plan)}</span>`:''}${report.observation?`<span class="report-observation">${esc(report.observation)}</span>`:''}</button>`;
     }).join('');
     feed.querySelectorAll('[data-report-id]').forEach(btn=>btn.addEventListener('click',()=>openReportDetail(actionReports.find(r=>r.id===btn.dataset.reportId))));
   }
@@ -326,7 +316,7 @@
     if(!report)return;
     const team=state.teams.find(t=>t.id===report.profile?.team_id);
     $('reportDetailArea').textContent=report.area_name;
-    $('reportDetailBody').innerHTML=`<div class="detail-line"><span>Data da atividade</span><strong>${esc(new Date(`${report.action_date}T12:00:00`).toLocaleDateString('pt-BR'))}</strong></div><div class="detail-line"><span>Registrado por</span><strong>${esc(report.profile?.full_name||'—')}</strong></div><div class="detail-line"><span>Equipe</span><strong>${esc(team?.name||'Sem equipe')}</strong></div>${(report.consultants||[]).length?`<div class="detail-block"><span>Consultores presentes</span><strong>${esc((report.consultants||[]).join(', '))}</strong></div>`:''}<div class="detail-block"><span>${report.profile?.role==='consultant'?'Programação / observação':'Observação'}</span><p>${esc(report.observation||'Sem observação.')}</p></div>`;
+    $('reportDetailBody').innerHTML=`<div class="detail-line"><span>Data da atividade</span><strong>${esc(new Date(`${report.action_date}T12:00:00`).toLocaleDateString('pt-BR'))}</strong></div><div class="detail-line"><span>Registrado por</span><strong>${esc(report.profile?.full_name||'—')}</strong></div><div class="detail-line"><span>Equipe</span><strong>${esc(team?.name||'Sem equipe')}</strong></div>${(report.consultants||[]).length?`<div class="detail-block"><span>Integrantes presentes</span><strong>${esc((report.consultants||[]).join(', '))}</strong></div>`:''}${report.contracts_target!=null?`<div class="detail-line"><span>Compromisso de contratos</span><strong>${Number(report.contracts_target)}</strong></div>`:''}${report.quotes_target!=null?`<div class="detail-line"><span>Compromisso de cotações</span><strong>${Number(report.quotes_target)}</strong></div>`:''}${report.action_plan?`<div class="detail-block"><span>Ação programada para o dia</span><p>${esc(report.action_plan)}</p></div>`:''}${report.observation?`<div class="detail-block"><span>${report.profile?.role==='consultant'?'Programação / observação':'Observação para o gerente'}</span><p>${esc(report.observation)}</p></div>`:''}`;
     $('reportDetailDialog').showModal();
   }
   function renderRolePanels(profiles=[]) {
@@ -342,7 +332,7 @@
       $('fieldHelp').textContent='';
       renderSupervisorList(profiles);
     } else if(supervisor) {
-      $('fieldHelp').textContent=`Selecione os bairros visitados pela equipe ${state.teams.find(t=>t.id===currentProfile.team_id)?.name||''}.`;
+      $('fieldHelp').textContent=`Selecione um ou mais bairros e planeje os integrantes, as metas diárias e as ações da equipe ${state.teams.find(t=>t.id===currentProfile.team_id)?.name||''}.`;
     } else if(consultant) {
       $('fieldHelp').textContent='Escolha seu bairro de atuação, a data e descreva sua programação. O registro aparecerá no mapa para sua equipe.';
       $('toggleReportMode').textContent='Escolher bairro no mapa';
@@ -355,17 +345,23 @@
     if(geoLayer)geoLayer.setStyle(layerStyle);
     renderAreas();
   }
+  function draftForArea(id) {
+    if(reportDrafts.has(id))return reportDrafts.get(id);
+    const saved=actionReports.find(report=>report.area_id===id&&report.action_date===$('actionDate').value);
+    return saved?{consultants:(saved.consultants||[]).join('\n'),observation:saved.observation||'',contracts_target:saved.contracts_target??0,quotes_target:saved.quotes_target??0,action_plan:saved.action_plan||''}:{consultants:'',observation:'',contracts_target:0,quotes_target:0,action_plan:''};
+  }
   function renderSelectedAreaInputs() {
     const wrapper=$('selectedAreaInputs');
     if(!wrapper)return;
+    const supervisor=currentProfile?.role==='supervisor';
     wrapper.innerHTML=[...selectedAreaIds].map(id=>{
-      const feature=features.find(item=>featureId(item)===id),name=featurePlaceName(feature||{}),draft=reportDrafts.get(id)||{consultants:'',observation:''};
-      return `<section class="area-report-draft"><strong>${esc(name)}</strong>${currentProfile?.role==='consultant'?'':`<label class="field-label" for="consultants-${esc(id)}">Consultores presentes <span>um por linha</span></label><textarea class="text-field textarea" id="consultants-${esc(id)}" rows="2" placeholder="Nome do consultor">${esc(draft.consultants)}</textarea>`}<label class="field-label" for="observation-${esc(id)}">${currentProfile?.role==='consultant'?'Programação / observação':'Observação para o gerente'}</label><textarea class="text-field textarea" id="observation-${esc(id)}" rows="3" maxlength="1500" placeholder="${currentProfile?.role==='consultant'?'Descreva sua programação, horários e ponto de atendimento':'Ponto de encontro, resultado ou recado'}">${esc(draft.observation)}</textarea></section>`;
+      const feature=features.find(item=>featureId(item)===id),name=featurePlaceName(feature||{}),draft=draftForArea(id);
+      return `<section class="area-report-draft"><strong>${esc(name)}</strong>${supervisor?`<label class="field-label" for="consultants-${esc(id)}">Integrantes presentes <span>um por linha</span></label><textarea class="text-field textarea" id="consultants-${esc(id)}" rows="2" placeholder="Nome de cada integrante">${esc(draft.consultants)}</textarea><div class="commitment-grid"><label class="field-label" for="contracts-${esc(id)}">Meta de contratos</label><input class="text-field" id="contracts-${esc(id)}" type="number" min="0" step="1" value="${esc(draft.contracts_target)}"><label class="field-label" for="quotes-${esc(id)}">Meta de cotações</label><input class="text-field" id="quotes-${esc(id)}" type="number" min="0" step="1" value="${esc(draft.quotes_target)}"></div><label class="field-label" for="action-plan-${esc(id)}">Ação que será executada no dia</label><textarea class="text-field textarea" id="action-plan-${esc(id)}" rows="3" maxlength="1500" placeholder="Ex.: prospecção em empresas, visitas agendadas, retorno de cotações...">${esc(draft.action_plan)}</textarea>`:currentProfile?.role==='consultant'?'':`<label class="field-label" for="consultants-${esc(id)}">Integrantes presentes <span>um por linha</span></label><textarea class="text-field textarea" id="consultants-${esc(id)}" rows="2" placeholder="Nome de cada integrante">${esc(draft.consultants)}</textarea>`}<label class="field-label" for="observation-${esc(id)}">${currentProfile?.role==='consultant'?'Programação / observação':'Observação para o gerente'}${supervisor?' (opcional)':''}</label><textarea class="text-field textarea" id="observation-${esc(id)}" rows="2" maxlength="1500" placeholder="${currentProfile?.role==='consultant'?'Descreva sua programação, horários e ponto de atendimento':'Recado adicional para o gerente'}">${esc(draft.observation)}</textarea></section>`;
     }).join('');
     selectedAreaIds.forEach(id=>{
-      const consultants=$(`consultants-${id}`),observation=$(`observation-${id}`);
-      const update=()=>reportDrafts.set(id,{consultants:consultants.value,observation:observation.value});
-      consultants?.addEventListener('input',update);observation?.addEventListener('input',update);
+      const consultants=$(`consultants-${id}`),observation=$(`observation-${id}`),contracts=$(`contracts-${id}`),quotes=$(`quotes-${id}`),actionPlan=$(`action-plan-${id}`);
+      const update=()=>reportDrafts.set(id,{consultants:consultants?.value||'',observation:observation?.value||'',contracts_target:contracts?contracts.value:0,quotes_target:quotes?quotes.value:0,action_plan:actionPlan?.value||''});
+      [consultants,observation,contracts,quotes,actionPlan].forEach(input=>input?.addEventListener('input',update));
     });
   }
   function toggleSelectedArea(feature) {
@@ -379,13 +375,17 @@
     const date=$('actionDate').value;
     if(!date){$('actionDate').focus();toast('Informe a data da ação.');return;}
     for(const id of selectedAreaIds){
-      const consultants=$(`consultants-${id}`)?.value.split(/[\n,;]/).map(x=>x.trim()).filter(Boolean)||[];
-      const observation=$(`observation-${id}`)?.value.trim()||'';
-      if(currentProfile.role==='supervisor'&&!consultants.length){$(`consultants-${id}`)?.focus();toast(`Informe consultores em ${featurePlaceName(features.find(f=>featureId(f)===id)||{})}.`);return;}
+      const existing=draftForArea(id),consultants=($(`consultants-${id}`)?.value??existing.consultants??'').split(/[\n,;]/).map(x=>x.trim()).filter(Boolean);
+      const observation=($(`observation-${id}`)?.value??existing.observation??'').trim();
+      const actionPlan=($(`action-plan-${id}`)?.value??existing.action_plan??'').trim();
+      if(currentProfile.role==='supervisor'&&!consultants.length){$(`consultants-${id}`)?.focus();toast(`Informe os integrantes presentes em ${featurePlaceName(features.find(f=>featureId(f)===id)||{})}.`);return;}
+      if(currentProfile.role==='supervisor'&&!actionPlan){$(`action-plan-${id}`)?.focus();toast('Descreva a ação que será executada no dia.');return;}
       if(currentProfile.role==='consultant'&&!observation){$(`observation-${id}`)?.focus();toast('Descreva sua programação para esta atividade.');return;}
-      reportDrafts.set(id,{consultants:consultants.join('\n'),observation});
+      const contracts=$(`contracts-${id}`)?.value??existing.contracts_target??0,quotes=$(`quotes-${id}`)?.value??existing.quotes_target??0;
+      if(currentProfile.role==='supervisor'&&(!Number.isInteger(Number(contracts))||Number(contracts)<0||!Number.isInteger(Number(quotes))||Number(quotes)<0)){toast('Informe metas inteiras iguais ou maiores que zero.');return;}
+      reportDrafts.set(id,{consultants:consultants.join('\n'),observation,contracts_target:contracts,quotes_target:quotes,action_plan:actionPlan});
     }
-    const rows=[...selectedAreaIds].map(id=>{const draft=reportDrafts.get(id)||{};return {supervisor_id:currentUser.id,area_id:id,area_name:featurePlaceName(features.find(f=>featureId(f)===id)||{}),action_date:date,consultants:(draft.consultants||'').split(/[\n,;]/).map(x=>x.trim()).filter(Boolean),observation:(draft.observation||'').trim()};});
+    const rows=[...selectedAreaIds].map(id=>{const draft=reportDrafts.get(id)||{};return {supervisor_id:currentUser.id,area_id:id,area_name:featurePlaceName(features.find(f=>featureId(f)===id)||{}),action_date:date,consultants:(draft.consultants||'').split(/[\n,;]/).map(x=>x.trim()).filter(Boolean),contracts_target:currentProfile.role==='supervisor'?Number(draft.contracts_target||0):null,quotes_target:currentProfile.role==='supervisor'?Number(draft.quotes_target||0):null,action_plan:currentProfile.role==='supervisor'?(draft.action_plan||'').trim():null,observation:(draft.observation||'').trim()};});
     const {error}=await supabaseClient.from('action_reports').upsert(rows,{onConflict:'supervisor_id,area_id,action_date'});
     if(error){console.error(error);toast(`Não foi possível salvar o relato: ${error.message}`);return;}
     const count=selectedAreaIds.size; selectedAreaIds.clear(); rows.forEach(row=>reportDrafts.delete(row.area_id)); $('reportEditor').hidden=true;
@@ -405,7 +405,7 @@
   }
   async function handleInvite(event) {
     event.preventDefault();
-    const role=$('inviteRole').value,body={fullName:$('inviteName').value.trim(),email:$('inviteEmail').value.trim(),role,teamId:role==='admin' ? null : $('inviteTeam').value};
+    const role='supervisor',body={fullName:$('inviteName').value.trim(),email:$('inviteEmail').value.trim(),role,teamId:$('inviteTeam').value};
     const {data,error}=await supabaseClient.functions.invoke('invite-user',{body});
     if(error||data?.error){$('inviteForm').setAttribute('data-error',data?.error||error.message);toast(data?.error||'Não foi possível enviar o convite.');return;}
     $('inviteDialog').close();$('inviteForm').reset();$('inviteRole').dispatchEvent(new Event('change'));await refreshReports();toast(`Convite enviado para ${body.email}.`);
@@ -414,18 +414,7 @@
     event.preventDefault(); $('loginError').textContent=''; $('loginSubmit').disabled=true;
     const {error}=await supabaseClient.auth.signInWithPassword({email:$('loginEmail').value.trim(),password:$('loginPassword').value});
     $('loginSubmit').disabled=false;
-    if(error)$('loginError').textContent=error.message==='Invalid login credentials'?'E-mail ou senha incorretos.':error.message;
-  }
-  async function handleSignup(event) {
-    event.preventDefault(); $('loginError').textContent=''; $('loginSubmit').disabled=true;
-    const fullName=$('signupName').value.trim(), email=$('signupEmail').value.trim(), teamId=$('signupTeam').value, password=$('signupPassword').value;
-    if(password.length<8){$('loginError').textContent='Use uma senha com pelo menos 8 caracteres.';$('loginSubmit').disabled=false;return;}
-    const {data,error}=await supabaseClient.auth.signUp({email,password,options:{emailRedirectTo:window.location.origin+window.location.pathname,data:{full_name:fullName,team_id:teamId,signup_source:'public_app'}}});
-    $('loginSubmit').disabled=false;
-    if(error){$('loginError').textContent=error.message;return;}
-    $('loginError').classList.add('is-success');
-    if(data.session){$('loginError').textContent='Cadastro criado. Entrando…';return;}
-    $('loginError').textContent='Cadastro criado. Confira seu e-mail para confirmar a conta e depois entre.';
+    if(error)$('loginError').textContent=error.message==='Invalid login credentials'?'E-mail ou senha incorretos.':error.message; else accessNotice='';
   }
   async function handlePasswordUpdate(event) {
     event.preventDefault();
@@ -439,8 +428,8 @@
     if(!session){currentUser=null;currentProfile=null;actionReports=[];selectedAreaIds.clear();if(reportsChannel)supabaseClient.removeChannel(reportsChannel);reportMarkers?.clearLayers();if(geoLayer)geoLayer.setStyle(layerStyle);$('authArea').innerHTML='';$('managerReports').hidden=true;$('fieldActions').hidden=true;showAuth();return;}
     currentUser=session.user;
     const {data,error}=await supabaseClient.from('profiles').select('*').eq('user_id',currentUser.id).maybeSingle();
-    if(error||!data){toast('Seu acesso ainda não está associado a um perfil. Fale com o administrador.');await supabaseClient.auth.signOut();return;}
-    currentProfile=data;
+    if(error||!data||!['admin','supervisor'].includes(data.role)){accessNotice='Acesso restrito ao gerente e aos supervisores.';await supabaseClient.auth.signOut();showAuth();return;}
+    accessNotice='';currentProfile=data;
     try{await loadTeamsFromBackend();}catch(teamError){console.error(teamError);toast('Não foi possível carregar as equipes compartilhadas.');}
     await renderAccount();
     renderTeams();
@@ -460,10 +449,7 @@
     }
     const cfg=window.CONFIAUTO_SUPABASE_CONFIG;
     supabaseClient=window.supabase.createClient(cfg.url,cfg.anonKey);
-    $('signupTeam').innerHTML=DEFAULT_TEAMS.map(team=>`<option value="${esc(team.id)}">${esc(team.name)}</option>`).join('');
-    $('loginForm').addEventListener('submit',event=>authMode==='signup'?handleSignup(event):handleLogin(event));
-    $('toggleSignupBtn').addEventListener('click',()=>setAuthMode('signup'));
-    $('toggleLoginBtn').addEventListener('click',()=>setAuthMode('login'));
+    $('loginForm').addEventListener('submit',handleLogin);
     $('passwordForm').addEventListener('submit',handlePasswordUpdate);
     $('cancelPassword').addEventListener('click',()=>$('passwordDialog').close());
     $('forgotPasswordBtn').addEventListener('click',async()=>{
@@ -482,6 +468,7 @@
     });
     $('cancelInvite').addEventListener('click',()=>$('inviteDialog').close());
     $('saveActionReport').addEventListener('click',submitActionReport);
+    $('actionDate').addEventListener('change',()=>{reportDrafts.clear();renderSelectedAreaInputs();});
     $('toggleReportMode').addEventListener('click',()=>{$('reportEditor').hidden=false;$('searchInput').focus();toast('Toque nos bairros do mapa para selecionar a área da ação.');});
     $('clearSelection').addEventListener('click',()=>{selectedAreaIds.clear();updateSelectionCount();});
     $('reportDateFilter').addEventListener('change',refreshReports);

@@ -4,19 +4,18 @@ Mapa interativo dos bairros oficiais de Serra, Vitória, Cariacica e Vila Velha/
 
 ## Acesso ao painel
 
-O backend Supabase já está conectado. Qualquer pessoa poderá criar um cadastro de consultor diretamente na tela de login, escolher sua equipe e confirmar o e-mail. Contas administrativas e de supervisão continuam sendo criadas pelo gerente.
+O backend Supabase está conectado. O acesso é restrito ao gerente e aos supervisores, cadastrados pelo gerente. Consultores não entram no sistema; o supervisor informa os integrantes da equipe diretamente na programação diária de cada bairro.
 
 As instruções técnicas e o esquema do banco estão em [supabase/README.md](supabase/README.md). O app exige login; os relatos são compartilhados conforme o papel de cada usuário.
 
 ## Recursos do painel
 
-- Cadastro público para consultores com escolha de equipe; o papel é definido pelo servidor.
 - Login e recuperação de senha por e-mail.
 - Convites administrativos por e-mail para supervisores.
 - Foto de perfil privada, com envio de imagem até 5 MB.
-- Supervisores registram ações em vários bairros; consultores escolhem bairros e registram a data e sua programação.
+- Supervisores registram ações em vários bairros e datas, com integrantes presentes, metas diárias de contratos e cotações, ação planejada e observação.
 - Marcadores no mapa indicam a data e o bairro das atividades registradas.
-- Administradores veem todas as equipes; supervisores e consultores consultam os próprios registros.
+- O gerente vê todas as equipes; cada supervisor consulta e atualiza os próprios registros.
 - Atualização do painel em tempo real e dados protegidos por Row Level Security.
 - Distribuição das áreas em cinco equipes com cores diferentes.
 
