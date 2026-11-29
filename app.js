@@ -144,13 +144,14 @@
     $('teamList').innerHTML=state.teams.length?state.teams.map(t=>{
       const reps=(t.reps||[]).filter(Boolean);
       const canEdit=currentProfile?.role==='supervisor'&&t.supervisor_id===currentUser?.id;
-      return `<article class="team-card"><div class="team-card-head"><i class="team-color" style="--team-color:${esc(t.color)}"></i><span class="team-name" title="${esc(t.name)}">${esc(t.name)}</span><span class="team-area-count">${countsByTeam[t.id]||0} bairros</span>${canEdit?`<button class="team-edit" data-edit-team="${esc(t.id)}" title="Editar ${esc(t.name)}" aria-label="Editar equipe">···</button>`:''}</div><div class="team-reps">${reps.length?esc(reps.join(' · ')):'Cadastre os consultores desta equipe'}</div></article>`;
+      return `<article class="team-card"><div class="team-card-head"><i class="team-color" style="--team-color:${esc(t.color)}"></i><span class="team-name" title="${esc(t.name)}">${esc(t.name)}</span><span class="team-area-count">${countsByTeam[t.id]||0} bairros</span>${canEdit?`<button class="team-edit" data-edit-team="${esc(t.id)}" title="Editar ${esc(t.name)}" aria-label="Editar equipe">···</button>`:''}</div><div class="team-reps">${reps.length?esc(reps.join(' · ')):'Cadastre os consultores desta equipe'}</div>${canEdit?`<button class="team-manage-consultants" type="button" data-manage-consultants="${esc(t.id)}">Gerenciar consultores <span>${reps.length}</span></button>`:''}</article>`;
     }).join(''):'<div class="empty-teams">Adicione uma equipe para começar a distribuir os bairros.</div>';
     $('teamCount').textContent=state.teams.length;
     $('addTeamBtn').hidden=!(currentProfile?.role==='supervisor'&&!state.teams.some(t=>t.supervisor_id===currentUser?.id));
     $('resetBtn').hidden=true;$('exportBtn').hidden=currentProfile?.role!=='admin';
     $('legendItems').innerHTML=state.teams.map(t=>`<div class="legend-team"><i style="background:${esc(t.color)}"></i><span>${esc(t.name)}</span></div>`).join('') || '<div class="legend-team">Cadastre equipes para ver as cores.</div>';
     document.querySelectorAll('[data-edit-team]').forEach(btn=>btn.addEventListener('click',()=>openTeamDialog(btn.dataset.editTeam)));
+    document.querySelectorAll('[data-manage-consultants]').forEach(btn=>btn.addEventListener('click',()=>openConsultantDialog(btn.dataset.manageConsultants)));
   }
   function renderAreas() {
     const sorted=[...features].sort((a,b)=>municipalityName(a).localeCompare(municipalityName(b),'pt-BR')||featureName(a).localeCompare(featureName(b),'pt-BR'));
@@ -189,6 +190,32 @@
     $('deleteTeamBtn').onclick=null;
     $('teamDialog').showModal();
     setTimeout(()=>$('teamNameInput').focus(),50);
+  }
+  function appendConsultantRow(value='') {
+    const row=document.createElement('div');row.className='consultant-row';
+    row.innerHTML=`<input class="text-field" type="text" maxlength="100" placeholder="Nome do consultor" aria-label="Nome do consultor" value="${esc(value)}"><button class="consultant-remove" type="button" aria-label="Remover consultor" title="Remover consultor">Remover</button>`;
+    row.querySelector('.consultant-remove').addEventListener('click',()=>row.remove());
+    $('consultantRows').append(row);
+    row.querySelector('input').focus();
+  }
+  function openConsultantDialog(teamId) {
+    const team=state.teams.find(t=>t.id===teamId);
+    if(!team||currentProfile?.role!=='supervisor'||team.supervisor_id!==currentUser?.id)return;
+    $('consultantTeamId').value=teamId;$('consultantRows').replaceChildren();
+    (team.reps||[]).forEach(name=>appendConsultantRow(name));
+    if(!(team.reps||[]).length)appendConsultantRow();
+    $('consultantDialog').showModal();
+    $('consultantRows').querySelector('input')?.focus();
+  }
+  async function saveConsultants(event) {
+    event.preventDefault();
+    const teamId=$('consultantTeamId').value,team=state.teams.find(t=>t.id===teamId);
+    if(!team||currentProfile?.role!=='supervisor'||team.supervisor_id!==currentUser?.id)return;
+    const names=[...$('consultantRows').querySelectorAll('input')].map(input=>input.value.trim()).filter(Boolean);
+    const unique=[...new Map(names.map(name=>[name.toLocaleLowerCase('pt-BR'),name])).values()];
+    const {error}=await supabaseClient.from('teams').update({consultants:unique}).eq('id',teamId).eq('supervisor_id',currentUser.id);
+    if(error){toast(`Não foi possível salvar os consultores: ${error.message}`);return;}
+    await loadTeamsFromBackend();$('consultantDialog').close();renderTeams();renderRolePanels([]);toast('Lista de consultores atualizada.');
   }
   function exportCsv() {
     if(!features.length){toast('Carregue os bairros antes de exportar.');return;}
@@ -409,7 +436,7 @@
       $('loginSubmit').disabled=false;
       if(error){$('loginError').textContent=error.message;return;}
       if(data.session){accessNotice='';await applySession(data.session);return;}
-      $('loginError').textContent='Cadastro iniciado. Confirme seu e-mail para entrar; sua equipe será criada automaticamente.';$('loginError').classList.add('is-success');return;
+      $('loginError').textContent='Cadastro concluído. Entre com seu e-mail e senha; sua equipe será criada automaticamente.';$('loginError').classList.add('is-success');return;
     }
     const {error}=await supabaseClient.auth.signInWithPassword({email:$('loginEmail').value.trim(),password:$('loginPassword').value});
     $('loginSubmit').disabled=false;
@@ -477,6 +504,8 @@
   }
   function wire() {
     $('addTeamBtn').addEventListener('click',()=>openTeamDialog());
+    $('addConsultantBtn').addEventListener('click',()=>appendConsultantRow());
+    $('consultantForm').addEventListener('submit',saveConsultants);
     $('teamForm').addEventListener('submit',async e=>{
       e.preventDefault();const name=$('teamNameInput').value.trim();if(!name){$('teamNameInput').focus();return;}
       const id=$('teamIdInput').value, reps=[...new Set($('teamRepInput').value.split(/[\n,;]/).map(x=>x.trim()).filter(Boolean))],existing=state.teams.find(t=>t.id===id);
