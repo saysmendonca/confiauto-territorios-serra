@@ -4,6 +4,7 @@
   const VITORIA_LAYER_URL = 'https://gis.vitoria.es.gov.br/arcgis/rest/services/Opendata/HubGeoweb/MapServer/32/query';
   const GEOBASES_WFS_URL = 'https://ide.geobases.es.gov.br/geoserver/ows';
   const CENTER = [-20.22, -40.34];
+  try { localStorage.removeItem('confiauto-serra-territorios-v1'); } catch (e) { /* private browsing storage may be unavailable */ }
   const PALETTE = ['#2563eb','#e11d48','#059669','#7c3aed','#ea580c','#0891b2','#a16207','#db2777','#4d7c0f','#475569'];
   let state = readState();
   let map, geoLayer, features = [], featureById = new Map(), currentArea = null, selectedColor = PALETTE[0], filter = 'all', search = '';
