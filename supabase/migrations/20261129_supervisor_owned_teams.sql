@@ -2,6 +2,7 @@
 -- makes a retry safe after the new team workflow has started.
 create table if not exists public.confiauto_reset_marker (id integer primary key check (id=1));
 revoke all on public.confiauto_reset_marker from public, anon, authenticated;
+alter table public.confiauto_reset_marker enable row level security;
 do $$
 begin
   if not exists(select 1 from public.confiauto_reset_marker where id=1) then
