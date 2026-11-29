@@ -20,7 +20,7 @@
       <div class="topbar-divider"></div>
       <div class="page-heading"><span class="eyebrow">OPERAÇÃO COMERCIAL</span><strong>Mapa de atuação</strong></div>
       <div class="topbar-spacer"></div>
-      <div class="city-pill"><span class="live-dot"></span><span>Serra, ES</span><span class="chevron">⌄</span></div>
+      <div class="city-pill"><span class="live-dot"></span><span>Serra + Vitória, ES</span><span class="chevron">⌄</span></div>
       <div id="authArea" class="auth-area"></div>
       <button id="exportBtn" class="button button-primary export-top"><svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v3h16v-3"/></svg> Exportar divisão</button>
     </header>
@@ -63,19 +63,19 @@
 
           <div class="sidebar-rule"></div>
           <div class="side-title-row compact"><div><div class="section-kicker">TERRITÓRIO</div><h2>Áreas da cidade</h2></div><span class="count-badge" id="areaTotal">—</span></div>
-          <div class="search-wrap"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg><input id="searchInput" type="search" placeholder="Buscar bairro..." aria-label="Buscar bairro"/><kbd>⌘ K</kbd></div>
+          <div class="search-wrap"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg><input id="searchInput" type="search" placeholder="Buscar bairro ou cidade..." aria-label="Buscar bairro ou cidade"/><kbd>⌘ K</kbd></div>
           <div class="filter-row"><button class="filter-chip active" data-filter="all">Todos</button><button class="filter-chip" data-filter="unassigned">Sem equipe</button><button class="filter-chip" data-filter="assigned">Atribuídos</button></div>
           <div id="areaList" class="area-list"><div class="loading-inline"><span class="spinner"></span> Buscando bairros oficiais…</div></div>
           <div class="sidebar-bottom"><button id="resetBtn" class="text-button"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8m0-5v5h5"/></svg> Restaurar exemplo</button><span>Alterações salvas neste dispositivo</span></div>
         </div>
       </aside>
 
-      <section class="map-panel" aria-label="Mapa interativo de Serra">
+      <section class="map-panel" aria-label="Mapa interativo de Serra e Vitória">
         <div id="map"></div>
-        <div class="map-top-left"><div class="map-title-card"><span class="map-pin"><svg viewBox="0 0 24 24"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg></span><div><strong>Serra</strong><span>Espírito Santo · Brasil</span></div><button id="recenterBtn" class="recenter" title="Centralizar mapa"><svg viewBox="0 0 24 24"><path d="M12 3v3m0 12v3M3 12h3m12 0h3M8 12a4 4 0 1 0 8 0 4 4 0 0 0-8 0Z"/></svg></button></div></div>
+        <div class="map-top-left"><div class="map-title-card"><span class="map-pin"><svg viewBox="0 0 24 24"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg></span><div><strong>Serra e Vitória</strong><span>Espírito Santo · Brasil</span></div><button id="recenterBtn" class="recenter" title="Centralizar mapa"><svg viewBox="0 0 24 24"><path d="M12 3v3m0 12v3M3 12h3m12 0h3M8 12a4 4 0 1 0 8 0 4 4 0 0 0-8 0Z"/></svg></button></div></div>
         <div class="map-top-right"><button class="map-action" id="fullscreenBtn" title="Tela cheia"><svg viewBox="0 0 24 24"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></svg></button><button class="map-action" id="printBtn" title="Imprimir mapa"><svg viewBox="0 0 24 24"><path d="M7 8V3h10v5M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 14h10v7H7z"/></svg></button></div>
         <div class="map-bottom-left"><div class="map-legend"><div class="legend-head"><span class="legend-dot"></span> Legenda</div><div class="legend-items" id="legendItems"></div><div class="legend-footer"><span class="unassigned-swatch"></span> Sem equipe</div></div></div>
-        <div class="map-bottom-right"><span class="map-attribution">Dados de bairros: <a href="https://mapas.serra.es.gov.br/" target="_blank" rel="noreferrer">Prefeitura da Serra</a> · Mapa © OpenStreetMap</span></div>
+        <div class="map-bottom-right"><span class="map-attribution">Bairros: <a href="https://mapas.serra.es.gov.br/" target="_blank" rel="noreferrer">Serra</a> · <a href="https://gis.vitoria.es.gov.br/arcgis/rest/services/Opendata/HubGeoweb/MapServer/32" target="_blank" rel="noreferrer">Vitória</a> · Mapa © OpenStreetMap</span></div>
         <div class="map-loading" id="mapLoading"><span class="spinner"></span><span>Carregando mapa oficial…</span></div>
         <div class="toast" id="toast" role="status"></div>
       </section>
@@ -90,6 +90,6 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script src="supabase-config.js"></script>
-  <script src="app.js?v=mapa-bairros-20261129"></script>
+  <script src="app.js?v=serra-vitoria-20261129"></script>
 </body>
 </html>

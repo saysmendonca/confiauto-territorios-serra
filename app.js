@@ -1,7 +1,8 @@
 (() => {
   const LAYER_URL = 'https://mapas.serra.es.gov.br/server/rest/services/Hosted/PLA_Bairro/FeatureServer/0/query';
   const STORAGE_KEY = 'confiauto-serra-territorios-v1';
-  const CENTER = [-20.1289, -40.3074];
+  const VITORIA_LAYER_URL = 'https://gis.vitoria.es.gov.br/arcgis/rest/services/Opendata/HubGeoweb/MapServer/32/query';
+  const CENTER = [-20.17, -40.32];
   const DEFAULT_TEAMS = [
     { id: 'team-blue', name: 'Xtreme', color: '#2563eb', reps: [] },
     { id: 'team-green', name: 'Jato', color: '#e11d48', reps: [] },
@@ -47,8 +48,10 @@
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom:19, attribution:'© OpenStreetMap contributors' }).addTo(map);
     map.on('zoomend moveend', refreshLabels);
   }
-  function featureId(feature) { return String(feature.properties?.objectid ?? feature.properties?.OBJECTID ?? feature.id); }
-  function featureName(feature) { return feature.properties?.tx_bairro || feature.properties?.TX_BAIRRO || feature.properties?.Bairro || 'Bairro'; }
+  function featureId(feature) { return String(feature.properties?.area_id ?? feature.properties?.objectid ?? feature.properties?.OBJECTID ?? feature.id); }
+  function featureName(feature) { return feature.properties?.tx_bairro || feature.properties?.TX_BAIRRO || feature.properties?.Bairro || feature.properties?.nome || 'Bairro'; }
+  function municipalityName(feature) { return feature.properties?.municipio || 'Serra'; }
+  function featurePlaceName(feature) { const name=featureName(feature); return municipalityName(feature)==='Vitória'?`${name} · Vitória`:name; }
   function layerStyle(feature) {
     const id=featureId(feature), color=colorFor(id), matches=matchesFilter(feature), hasReports=actionReports.some(report=>report.area_id===id);
     const dimmed = !matches;
@@ -60,8 +63,8 @@
     return '#'+(1<<24|r<<16|g<<8|b).toString(16).slice(1);
   }
   function matchesFilter(feature) {
-    const name=featureName(feature).toLocaleLowerCase('pt-BR'), assigned=!!colorFor(featureId(feature));
-    if(search && !name.includes(search.toLocaleLowerCase('pt-BR'))) return false;
+    const props=feature.properties||{}, haystack=[featureName(feature),municipalityName(feature),props.regiaoAdministrativa||''].join(' ').toLocaleLowerCase('pt-BR'), assigned=!!colorFor(featureId(feature));
+    if(search && !haystack.includes(search.toLocaleLowerCase('pt-BR'))) return false;
     if(filter==='assigned' && !assigned) return false;
     if(filter==='unassigned' && assigned) return false;
     return true;
@@ -72,38 +75,45 @@
     featureById.set(id,layer);
   }
   async function loadNeighborhoods() {
-    const params = new URLSearchParams({where:'1=1',outFields:'objectid,tx_bairro',returnGeometry:'true',outSR:'4326',f:'geojson',geometryPrecision:'5'});
-    let data, source='arquivo cartográfico oficial incluído no app';
-    try {
-      const response=await fetch('./bairros-serra.geojson');
-      if(!response.ok) throw new Error(`HTTP ${response.status}`);
-      data=await response.json();
-      if(!data.features?.length) throw new Error('O arquivo oficial não contém bairros.');
-    } catch(localError) {
-      console.warn('Arquivo oficial do mapa indisponível; consultando a camada da Prefeitura.',localError);
+    const serraParams = new URLSearchParams({where:'1=1',outFields:'objectid,tx_bairro',returnGeometry:'true',outSR:'4326',f:'geojson',geometryPrecision:'5'});
+    const vitoriaParams = new URLSearchParams({where:'1=1',outFields:'OBJECTID,nome,regiaoAdministrativa',returnGeometry:'true',outSR:'4326',f:'geojson',geometryPrecision:'5'});
+    const requestLayer=async(url,params)=>{
+      const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
       try {
-        const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
-        try {
-          const response=await fetch(`${LAYER_URL}?${params.toString()}`,{headers:{Accept:'application/geo+json, application/json'},signal:controller.signal});
-          if(!response.ok) throw new Error(`HTTP ${response.status}`);
-          data=await response.json();
-        } finally { clearTimeout(timeout); }
-        if(!data.features?.length) throw new Error(data.error?.message || 'A camada não retornou bairros.');
-        source='serviço cartográfico da Prefeitura';
+        const response=await fetch(`${url}?${params.toString()}`,{headers:{Accept:'application/geo+json, application/json'},signal:controller.signal});
+        if(!response.ok)throw new Error(`HTTP ${response.status}`);
+        const data=await response.json();
+        if(!data.features?.length)throw new Error('A camada não retornou bairros.');
+        return data;
+      } finally {clearTimeout(timeout);}
+    };
+    let serraData, vitoriaData, source='GeoJSON oficial incluído no app';
+    try {
+      const [serraResponse,vitoriaResponse]=await Promise.all([fetch('./bairros-serra.geojson'),fetch('./bairros-vitoria.geojson')]);
+      if(!serraResponse.ok||!vitoriaResponse.ok)throw new Error('Arquivos municipais indisponíveis.');
+      [serraData,vitoriaData]=await Promise.all([serraResponse.json(),vitoriaResponse.json()]);
+      if(!serraData.features?.length||!vitoriaData.features?.length)throw new Error('Arquivos municipais sem bairros.');
+    } catch(localError) {
+      console.warn('GeoJSON local indisponível; consultando as camadas oficiais dos municípios.',localError);
+      try {
+        [serraData,vitoriaData]=await Promise.all([requestLayer(LAYER_URL,serraParams),requestLayer(VITORIA_LAYER_URL,vitoriaParams)]);
+        source='serviços cartográficos das Prefeituras';
       } catch(remoteError) {
         $('mapLoading').innerHTML='<span class="error-mark">!</span><span>Não foi possível carregar o mapa de bairros. Verifique sua conexão e tente atualizar.</span>';
         $('coverageLabel').textContent='Mapa indisponível';
-        $('areaList').innerHTML='<div class="empty-list">Não foi possível carregar a camada oficial nem o arquivo de segurança do mapa. Recarregue a página com conexão à internet.</div>';
-        console.error('Erro carregando bairros Serra:',localError,remoteError);
+        $('areaList').innerHTML='<div class="empty-list">Não foi possível carregar os arquivos locais nem as camadas oficiais de Serra e Vitória. Recarregue com conexão à internet.</div>';
+        console.error('Erro carregando bairros metropolitanos:',localError,remoteError);
         return;
       }
     }
-    features=data.features.filter(f=>f.geometry);
-    geoLayer=L.geoJSON({...data,features},{style:layerStyle,onEachFeature}).addTo(map);
-    map.fitBounds(geoLayer.getBounds(),{padding:[28,28],maxZoom:12});
+    const serraFeatures=serraData.features.filter(f=>f.geometry).map(f=>({...f,properties:{...f.properties,municipio:'Serra'}}));
+    const vitoriaFeatures=vitoriaData.features.filter(f=>f.geometry).map(f=>({...f,properties:{...f.properties,area_id:`vitoria-${f.properties?.OBJECTID??f.properties?.objectid??f.id}`,municipio:'Vitória',tx_bairro:f.properties?.nome||f.properties?.tx_bairro||'Bairro'}}));
+    features=[...serraFeatures,...vitoriaFeatures];
+    geoLayer=L.geoJSON({type:'FeatureCollection',features},{style:layerStyle,onEachFeature}).addTo(map);
+    map.fitBounds(geoLayer.getBounds(),{padding:[28,28],maxZoom:11});
     $('mapLoading').classList.add('hidden');
-    $('coverageLabel').textContent='129 bairros + Área Rural';
-    $('coverageLabel').title=`130 polígonos oficiais: 129 bairros e a Área Rural. Fonte: ${source}; limites conforme Lei Municipal 4.514/2016 e atualizações da Prefeitura.`;
+    $('coverageLabel').textContent='210 áreas · Serra + Vitória';
+    $('coverageLabel').title=`210 polígonos oficiais: 129 bairros e Área Rural em Serra, 80 bairros em Vitória. Fonte: ${source}; Serra conforme Lei 4.514/2016 e Vitória conforme camada municipal Lei 8.611/2013.`;
     renderAreas(); renderTeams(); renderStats(); refreshLabels();
   }
   let labelFrame = 0;
@@ -151,12 +161,12 @@
     document.querySelectorAll('[data-edit-team]').forEach(btn=>btn.addEventListener('click',()=>openTeamDialog(btn.dataset.editTeam)));
   }
   function renderAreas() {
-    const sorted=[...features].sort((a,b)=>featureName(a).localeCompare(featureName(b),'pt-BR'));
+    const sorted=[...features].sort((a,b)=>municipalityName(a).localeCompare(municipalityName(b),'pt-BR')||featureName(a).localeCompare(featureName(b),'pt-BR'));
     const visible=sorted.filter(matchesFilter);
     $('areaList').innerHTML=visible.length?visible.map(f=>{
       const id=featureId(f), color=colorFor(id), assignee=assignedLabel(id);
       const reports=actionReports.filter(report=>report.area_id===id).length, selected=selectedAreaIds.has(id);
-      return `<button class="area-item ${color?'assigned':''} ${selected?'area-selected':''} ${reports?'has-report':''}" data-area-id="${esc(id)}" style="--area-color:${esc(color||'#d7dfe5')}" title="Abrir ${esc(featureName(f))} no mapa"><i class="area-status"></i><span class="area-name">${esc(featureName(f))}</span>${reports?`<span class="area-report-count">${reports}</span>`:''}${assignee?`<span class="area-assignee">${esc(assignee)}</span>`:''}</button>`;
+      return `<button class="area-item ${color?'assigned':''} ${selected?'area-selected':''} ${reports?'has-report':''}" data-area-id="${esc(id)}" style="--area-color:${esc(color||'#d7dfe5')}" title="Abrir ${esc(featurePlaceName(f))} no mapa"><i class="area-status"></i><span class="area-name">${esc(featureName(f))}</span><span class="area-city">${esc(municipalityName(f))}</span>${reports?`<span class="area-report-count">${reports}</span>`:''}${assignee?`<span class="area-assignee">${esc(assignee)}</span>`:''}</button>`;
     }).join(''):'<div class="empty-list">Nenhum bairro encontrado neste filtro.</div>';
     document.querySelectorAll('[data-area-id]').forEach(btn=>btn.addEventListener('click',()=>{
       const f=features.find(x=>featureId(x)===btn.dataset.areaId); if(!f)return;
@@ -169,10 +179,10 @@
   }
   function openAssign(feature) {
     currentArea=feature; const id=featureId(feature), current=state.assignments[id];
-    $('dialogArea').textContent=featureName(feature);
+    $('dialogArea').textContent=featurePlaceName(feature);
     $('teamChoices').innerHTML=state.teams.map(t=>`<button class="team-choice ${current===t.id?'selected':''}" type="button" data-assign-team="${esc(t.id)}"><i style="background:${esc(t.color)}"></i><span>${esc(t.name)}</span><small>${(counts()[t.id]||0)} bairros</small></button>`).join('') || '<div class="empty-list">Cadastre uma equipe antes de atribuir este bairro.</div>';
     document.querySelectorAll('[data-assign-team]').forEach(btn=>btn.addEventListener('click',()=>{
-      state.assignments[id]=btn.dataset.assignTeam; save(); $('assignDialog').close(); repaint(); toast(`${featureName(feature)} atribuído a ${state.teams.find(t=>t.id===btn.dataset.assignTeam)?.name}.`);
+      state.assignments[id]=btn.dataset.assignTeam; save(); $('assignDialog').close(); repaint(); toast(`${featurePlaceName(feature)} atribuído a ${state.teams.find(t=>t.id===btn.dataset.assignTeam)?.name}.`);
     }));
     $('unassignBtn').style.visibility=current?'visible':'hidden';
     $('unassignBtn').onclick=()=>{delete state.assignments[id];save();$('assignDialog').close();repaint();toast('Equipe removida do bairro.');};
@@ -197,9 +207,9 @@
   }
   function exportCsv() {
     if(!features.length){toast('Carregue os bairros antes de exportar.');return;}
-    const rows=[['Bairro','Equipe','Cor','Colaboradores'],...features.map(f=>{
+    const rows=[['Município','Bairro','Equipe','Cor','Colaboradores'],...features.map(f=>{
       const t=state.teams.find(x=>x.id===state.assignments[featureId(f)]);
-      return [featureName(f),t?.name||'',t?.color||'',(t?.reps||[]).join('; ')];
+      return [municipalityName(f),featureName(f),t?.name||'',t?.color||'',(t?.reps||[]).join('; ')];
     })];
     const csv='\ufeff'+rows.map(row=>row.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(';')).join('\r\n');
     const blob=new Blob([csv],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='confiauto-divisao-serra.csv';a.click();URL.revokeObjectURL(url);toast('Arquivo CSV exportado.');
@@ -344,7 +354,7 @@
     const wrapper=$('selectedAreaInputs');
     if(!wrapper)return;
     wrapper.innerHTML=[...selectedAreaIds].map(id=>{
-      const feature=features.find(item=>featureId(item)===id),name=featureName(feature||{}),draft=reportDrafts.get(id)||{consultants:'',observation:''};
+      const feature=features.find(item=>featureId(item)===id),name=featurePlaceName(feature||{}),draft=reportDrafts.get(id)||{consultants:'',observation:''};
       return `<section class="area-report-draft"><strong>${esc(name)}</strong>${currentProfile?.role==='consultant'?'':`<label class="field-label" for="consultants-${esc(id)}">Consultores presentes <span>um por linha</span></label><textarea class="text-field textarea" id="consultants-${esc(id)}" rows="2" placeholder="Nome do consultor">${esc(draft.consultants)}</textarea>`}<label class="field-label" for="observation-${esc(id)}">${currentProfile?.role==='consultant'?'Programação / observação':'Observação para o gerente'}</label><textarea class="text-field textarea" id="observation-${esc(id)}" rows="3" maxlength="1500" placeholder="${currentProfile?.role==='consultant'?'Descreva sua programação, horários e ponto de atendimento':'Ponto de encontro, resultado ou recado'}">${esc(draft.observation)}</textarea></section>`;
     }).join('');
     selectedAreaIds.forEach(id=>{
@@ -366,11 +376,11 @@
     for(const id of selectedAreaIds){
       const consultants=$(`consultants-${id}`)?.value.split(/[\n,;]/).map(x=>x.trim()).filter(Boolean)||[];
       const observation=$(`observation-${id}`)?.value.trim()||'';
-      if(currentProfile.role==='supervisor'&&!consultants.length){$(`consultants-${id}`)?.focus();toast(`Informe consultores em ${featureName(features.find(f=>featureId(f)===id)||{})}.`);return;}
+      if(currentProfile.role==='supervisor'&&!consultants.length){$(`consultants-${id}`)?.focus();toast(`Informe consultores em ${featurePlaceName(features.find(f=>featureId(f)===id)||{})}.`);return;}
       if(currentProfile.role==='consultant'&&!observation){$(`observation-${id}`)?.focus();toast('Descreva sua programação para esta atividade.');return;}
       reportDrafts.set(id,{consultants:consultants.join('\n'),observation});
     }
-    const rows=[...selectedAreaIds].map(id=>{const draft=reportDrafts.get(id)||{};return {supervisor_id:currentUser.id,area_id:id,area_name:featureName(features.find(f=>featureId(f)===id)||{}),action_date:date,consultants:(draft.consultants||'').split(/[\n,;]/).map(x=>x.trim()).filter(Boolean),observation:(draft.observation||'').trim()};});
+    const rows=[...selectedAreaIds].map(id=>{const draft=reportDrafts.get(id)||{};return {supervisor_id:currentUser.id,area_id:id,area_name:featurePlaceName(features.find(f=>featureId(f)===id)||{}),action_date:date,consultants:(draft.consultants||'').split(/[\n,;]/).map(x=>x.trim()).filter(Boolean),observation:(draft.observation||'').trim()};});
     const {error}=await supabaseClient.from('action_reports').upsert(rows,{onConflict:'supervisor_id,area_id,action_date'});
     if(error){console.error(error);toast(`Não foi possível salvar o relato: ${error.message}`);return;}
     const count=selectedAreaIds.size; selectedAreaIds.clear(); rows.forEach(row=>reportDrafts.delete(row.area_id)); $('reportEditor').hidden=true;
@@ -486,7 +496,7 @@
       save();$('teamDialog').close();repaint();toast(existing?'Equipe atualizada.':'Equipe adicionada.');
     });
     $('exportBtn').addEventListener('click',exportCsv); $('printBtn').addEventListener('click',()=>window.print()); $('resetBtn').addEventListener('click',restoreExample);
-    $('recenterBtn').addEventListener('click',()=>geoLayer?map.fitBounds(geoLayer.getBounds(),{padding:[28,28],maxZoom:12}):map.setView(CENTER,11.1));
+    $('recenterBtn').addEventListener('click',()=>geoLayer?map.fitBounds(geoLayer.getBounds(),{padding:[28,28],maxZoom:12}):map.setView(CENTER,10.5));
     $('fullscreenBtn').addEventListener('click',()=>{const el=$('.map-panel');if(!document.fullscreenElement)el.requestFullscreen?.();else document.exitFullscreen?.();setTimeout(()=>map.invalidateSize(),250);});
     $('searchInput').addEventListener('input',e=>{search=e.target.value.trim();renderAreas();if(geoLayer)geoLayer.setStyle(layerStyle);});
     document.querySelectorAll('[data-filter]').forEach(b=>b.addEventListener('click',()=>{filter=b.dataset.filter;document.querySelectorAll('[data-filter]').forEach(x=>x.classList.toggle('active',x===b));renderAreas();if(geoLayer)geoLayer.setStyle(layerStyle);}));

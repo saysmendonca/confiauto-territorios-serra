@@ -1,6 +1,6 @@
 # Confiauto • Territórios Serra
 
-Mapa interativo dos bairros oficiais de Serra/ES para planejar a atuação comercial da Confiauto. A aplicação usa GitHub Pages como site estático e Supabase para autenticação e dados compartilhados de campo.
+Mapa interativo dos bairros oficiais de Serra e Vitória/ES para planejar a atuação comercial da Confiauto. A aplicação usa GitHub Pages como site estático e Supabase para autenticação e dados compartilhados de campo.
 
 ## Acesso ao painel
 
@@ -20,7 +20,7 @@ As instruções técnicas e o esquema do banco estão em [supabase/README.md](su
 - Atualização do painel em tempo real e dados protegidos por Row Level Security.
 - Distribuição das áreas em cinco equipes com cores diferentes.
 
-O mapa interativo mostra os 129 bairros municipais e a área rural, com os limites da camada oficial **PLA_BairroLei45142016**, da Prefeitura da Serra. A aplicação consulta a camada municipal e inclui `bairros-serra.geojson` como cópia de segurança dos 130 polígonos oficiais. O mapa-base usa OpenStreetMap.
+O mapa interativo reúne 129 bairros e a área rural de Serra, mais os 80 bairros de Vitória, com polígonos oficiais clicáveis. Os limites de Serra vêm da camada **PLA_BairroLei45142016**; os de Vitória, da camada **Limite dos bairros — Lei 8.611/2013**. Os arquivos `bairros-serra.geojson` e `bairros-vitoria.geojson` ficam incluídos no app como cópia cartográfica, com consulta às camadas oficiais como reserva. O mapa-base usa OpenStreetMap.
 
 ## Prévia local
 
