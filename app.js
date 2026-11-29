@@ -73,24 +73,35 @@
   }
   async function loadNeighborhoods() {
     const params = new URLSearchParams({where:'1=1',outFields:'objectid,tx_bairro',returnGeometry:'true',outSR:'4326',f:'geojson',geometryPrecision:'5'});
+    let data, source='serviço cartográfico da Prefeitura';
     try {
       const response=await fetch(`${LAYER_URL}?${params.toString()}`,{headers:{Accept:'application/geo+json, application/json'}});
       if(!response.ok) throw new Error(`HTTP ${response.status}`);
-      const data=await response.json();
+      data=await response.json();
       if(!data.features?.length) throw new Error(data.error?.message || 'A camada não retornou bairros.');
-      features=data.features.filter(f=>f.geometry);
-      geoLayer=L.geoJSON({...data,features},{style:layerStyle,onEachFeature}).addTo(map);
-      map.fitBounds(geoLayer.getBounds(),{padding:[28,28],maxZoom:12});
-      $('mapLoading').classList.add('hidden');
-      $('coverageLabel').textContent='Limites oficiais · Lei 4.514/2016';
-      $('coverageLabel').title='Camada oficial da Prefeitura da Serra, conforme Lei Municipal 4.514/2016';
-      renderAreas(); renderTeams(); renderStats(); refreshLabels();
-    } catch(err) {
-      $('mapLoading').innerHTML='<span class="error-mark">!</span><span>Não foi possível carregar os bairros. Verifique sua conexão e tente atualizar.</span>';
-      $('coverageLabel').textContent='Mapa indisponível';
-      $('areaList').innerHTML='<div class="empty-list">A camada oficial da Prefeitura não respondeu. Recarregue a página com conexão à internet.</div>';
-      console.error('Erro carregando bairros Serra:',err);
+    } catch(remoteError) {
+      console.warn('Camada online de bairros indisponível; usando o arquivo oficial incluído no app.',remoteError);
+      try {
+        const response=await fetch('./bairros-serra.geojson');
+        if(!response.ok) throw new Error(`HTTP ${response.status}`);
+        data=await response.json();
+        if(!data.features?.length) throw new Error('O arquivo local não contém bairros.');
+        source='arquivo cartográfico oficial incluído no app';
+      } catch(err) {
+        $('mapLoading').innerHTML='<span class="error-mark">!</span><span>Não foi possível carregar o mapa de bairros. Verifique sua conexão e tente atualizar.</span>';
+        $('coverageLabel').textContent='Mapa indisponível';
+        $('areaList').innerHTML='<div class="empty-list">Não foi possível carregar a camada oficial nem a cópia de segurança do mapa. Recarregue a página com conexão à internet.</div>';
+        console.error('Erro carregando bairros Serra:',remoteError,err);
+        return;
+      }
     }
+    features=data.features.filter(f=>f.geometry);
+    geoLayer=L.geoJSON({...data,features},{style:layerStyle,onEachFeature}).addTo(map);
+    map.fitBounds(geoLayer.getBounds(),{padding:[28,28],maxZoom:12});
+    $('mapLoading').classList.add('hidden');
+    $('coverageLabel').textContent='129 bairros + Área Rural';
+    $('coverageLabel').title=`130 polígonos oficiais: 129 bairros e a Área Rural. Fonte: ${source}; limites conforme Lei Municipal 4.514/2016 e atualizações da Prefeitura.`;
+    renderAreas(); renderTeams(); renderStats(); refreshLabels();
   }
   let labelFrame = 0;
   function refreshLabels() {

@@ -20,7 +20,7 @@ As instruções técnicas e o esquema do banco estão em [supabase/README.md](su
 - Atualização do painel em tempo real e dados protegidos por Row Level Security.
 - Distribuição das áreas em cinco equipes com cores diferentes.
 
-Os limites dos bairros vêm da camada oficial **PLA_BairroLei45142016**, da Prefeitura Municipal da Serra. O mapa-base usa OpenStreetMap. Ambos requerem internet.
+O mapa interativo mostra os 129 bairros municipais e a área rural, com os limites da camada oficial **PLA_BairroLei45142016**, da Prefeitura da Serra. A aplicação consulta a camada municipal e inclui `bairros-serra.geojson` como cópia de segurança dos 130 polígonos oficiais. O mapa-base usa OpenStreetMap.
 
 ## Prévia local
 
