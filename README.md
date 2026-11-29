@@ -4,20 +4,19 @@ Mapa interativo dos bairros oficiais de Serra, Vitória, Cariacica e Vila Velha/
 
 ## Acesso ao painel
 
-O backend Supabase está conectado. O acesso é restrito ao gerente e aos supervisores, cadastrados pelo gerente. Consultores não entram no sistema; o supervisor informa os integrantes da equipe diretamente na programação diária de cada bairro.
+Gerentes e supervisores entram com e-mail e senha. No primeiro acesso, cada supervisor pode criar a própria conta e equipe; a equipe tem nome, cor e cadastro dos consultores por nome. Consultores não recebem conta nem acesso ao sistema.
 
-As instruções técnicas e o esquema do banco estão em [supabase/README.md](supabase/README.md). O app exige login; os relatos são compartilhados conforme o papel de cada usuário.
+As instruções técnicas e o esquema do banco estão em [supabase/README.md](supabase/README.md). O app usa Supabase para autenticação e dados compartilhados.
 
 ## Recursos do painel
 
-- Login e recuperação de senha por e-mail.
-- Convites administrativos por e-mail para supervisores.
+- Cadastro de supervisor com criação automática da equipe própria e confirmação por e-mail.
+- Login e recuperação de senha por e-mail; somente gerente e supervisores entram no painel.
 - Foto de perfil privada, com envio de imagem até 5 MB.
-- Supervisores registram ações em vários bairros e datas, com integrantes presentes, metas diárias de contratos e cotações, ação planejada e observação.
-- Marcadores no mapa indicam a data e o bairro das atividades registradas.
-- O gerente vê todas as equipes; cada supervisor consulta e atualiza os próprios registros.
-- Atualização do painel em tempo real e dados protegidos por Row Level Security.
-- Distribuição das áreas em cinco equipes com cores diferentes.
+- Supervisores cadastram consultores na equipe e selecionam quem estará presente em cada bairro e data.
+- Metas diárias de contratos e cotações, ação planejada e observações por bairro.
+- Gerente acompanha as equipes, vê todas as programações e extrai relatório diário em CSV.
+- Atualização em tempo real e dados protegidos por Row Level Security.
 
 O mapa interativo reúne 129 bairros e a área rural de Serra, 80 bairros de Vitória, 100 bairros de Cariacica e 92 bairros de Vila Velha, todos em polígonos clicáveis e separados por município. Os limites de Serra vêm da camada **PLA_BairroLei45142016**; os de Vitória, da camada **Limite dos bairros — Lei 8.611/2013**; os de Cariacica e Vila Velha, da camada estadual **IJSN — Bairros ES (2020)**, com limites oficiais e referências às Prefeituras. Os GeoJSONs municipais ficam incluídos no app como cópias cartográficas, com consulta às camadas oficiais como reserva. O mapa-base usa OpenStreetMap.
 
