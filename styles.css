@@ -10,3 +10,16 @@
 .activity-map-chip{display:flex;align-items:center;justify-content:center;gap:5px;min-width:56px;height:28px;padding:0 8px;border:2px solid #fff;border-radius:16px;background:#133b5b;color:#fff;box-shadow:0 2px 10px #10284155;font:700 10px var(--font);white-space:nowrap;cursor:pointer}.activity-map-chip span{font-variant-numeric:tabular-nums}.activity-map-chip b{display:grid;place-items:center;min-width:17px;height:17px;padding:0 3px;border-radius:50%;background:#fff;color:#1675b8;font-size:8px}.activity-map-chip:hover{background:#0f6b9e;transform:scale(1.06)}
 
 .consultant-picks{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 8px}.consultant-picks label{display:flex;align-items:center;gap:5px;border:1px solid #e3eaf0;border-radius:99px;padding:5px 8px;background:#fff;color:#435a6c;font-size:9px;cursor:pointer}.consultant-picks input{accent-color:#168e6b}.roster-empty{margin:2px 0 8px;padding:8px;border-radius:7px;background:#fff7e8;color:#8b6724;font-size:9px;line-height:1.4}.daily-export{width:100%;margin:0 0 11px;padding:9px;font-size:9px}
+
+/* Supervisor consultant roster management */
+.team-manage-consultants{display:flex;align-items:center;gap:6px;margin:7px 0 0 19px;padding:0;border:0;background:none;color:#1976b5;font-size:9px;font-weight:700}
+.team-manage-consultants:hover{color:#125a8b}
+.team-manage-consultants span{min-width:17px;height:17px;padding:0 5px;display:inline-grid;place-items:center;border-radius:99px;background:#edf5fa;color:#5e7b91;font-size:8px}
+.consultant-dialog{max-height:min(82vh,700px);overflow:auto}
+.consultant-rows{display:flex;flex-direction:column;gap:8px;max-height:42vh;overflow:auto;padding:2px 2px 4px}
+.consultant-row{display:flex;align-items:center;gap:8px}
+.consultant-row .text-field{min-width:0}
+.consultant-remove{flex:0 0 auto;border:1px solid #f0dede;background:#fffafa;color:#b64949;border-radius:7px;padding:9px 10px;font-size:9px;font-weight:700}
+.consultant-remove:hover{background:#fff0f0}
+.add-consultant{width:100%;margin-top:10px}
+@media(max-width:680px){.team-manage-consultants{font-size:8px;margin-left:0}.consultant-dialog{padding:18px 16px}.consultant-remove{padding:9px 8px}}
