@@ -2,7 +2,8 @@
   const LAYER_URL = 'https://mapas.serra.es.gov.br/server/rest/services/Hosted/PLA_Bairro/FeatureServer/0/query';
   const STORAGE_KEY = 'confiauto-serra-territorios-v1';
   const VITORIA_LAYER_URL = 'https://gis.vitoria.es.gov.br/arcgis/rest/services/Opendata/HubGeoweb/MapServer/32/query';
-  const CENTER = [-20.17, -40.32];
+  const GEOBASES_WFS_URL = 'https://ide.geobases.es.gov.br/geoserver/ows';
+  const CENTER = [-20.22, -40.34];
   const DEFAULT_TEAMS = [
     { id: 'team-blue', name: 'Xtreme', color: '#2563eb', reps: [] },
     { id: 'team-green', name: 'Jato', color: '#e11d48', reps: [] },
@@ -51,7 +52,7 @@
   function featureId(feature) { return String(feature.properties?.area_id ?? feature.properties?.objectid ?? feature.properties?.OBJECTID ?? feature.id); }
   function featureName(feature) { return feature.properties?.tx_bairro || feature.properties?.TX_BAIRRO || feature.properties?.Bairro || feature.properties?.nome || 'Bairro'; }
   function municipalityName(feature) { return feature.properties?.municipio || 'Serra'; }
-  function featurePlaceName(feature) { const name=featureName(feature); return municipalityName(feature)==='Vitória'?`${name} · Vitória`:name; }
+  function featurePlaceName(feature) { const name=featureName(feature),municipality=municipalityName(feature); return municipality==='Serra'?name:`${name} · ${municipality}`; }
   function layerStyle(feature) {
     const id=featureId(feature), color=colorFor(id), matches=matchesFilter(feature), hasReports=actionReports.some(report=>report.area_id===id);
     const dimmed = !matches;
@@ -77,6 +78,8 @@
   async function loadNeighborhoods() {
     const serraParams = new URLSearchParams({where:'1=1',outFields:'objectid,tx_bairro',returnGeometry:'true',outSR:'4326',f:'geojson',geometryPrecision:'5'});
     const vitoriaParams = new URLSearchParams({where:'1=1',outFields:'OBJECTID,nome,regiaoAdministrativa',returnGeometry:'true',outSR:'4326',f:'geojson',geometryPrecision:'5'});
+    const cariacicaParams = new URLSearchParams({service:'WFS',version:'2.0.0',request:'GetFeature',typeNames:'geonode:ijsn_limite_bairro_2020_UTF8',outputFormat:'application/json',CQL_FILTER:"municipio='Cariacica'",srsName:'EPSG:4326',propertyName:'the_geom,OBJECTID,nome,municipio,distrito'});
+    const vilaVelhaParams = new URLSearchParams({service:'WFS',version:'2.0.0',request:'GetFeature',typeNames:'geonode:ijsn_limite_bairro_2020_UTF8',outputFormat:'application/json',CQL_FILTER:"municipio='Vila Velha'",srsName:'EPSG:4326',propertyName:'the_geom,OBJECTID,nome,municipio,distrito'});
     const requestLayer=async(url,params)=>{
       const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
       try {
@@ -87,33 +90,35 @@
         return data;
       } finally {clearTimeout(timeout);}
     };
-    let serraData, vitoriaData, source='GeoJSON oficial incluído no app';
+    let serraData, vitoriaData, cariacicaData, vilaVelhaData, source='GeoJSON oficial incluído no app';
     try {
-      const [serraResponse,vitoriaResponse]=await Promise.all([fetch('./bairros-serra.geojson'),fetch('./bairros-vitoria.geojson')]);
-      if(!serraResponse.ok||!vitoriaResponse.ok)throw new Error('Arquivos municipais indisponíveis.');
-      [serraData,vitoriaData]=await Promise.all([serraResponse.json(),vitoriaResponse.json()]);
-      if(!serraData.features?.length||!vitoriaData.features?.length)throw new Error('Arquivos municipais sem bairros.');
+      const responses=await Promise.all(['serra','vitoria','cariacica','vila-velha'].map(city=>fetch(`./bairros-${city}.geojson`)));
+      if(responses.some(response=>!response.ok))throw new Error('Arquivos municipais indisponíveis.');
+      [serraData,vitoriaData,cariacicaData,vilaVelhaData]=await Promise.all(responses.map(response=>response.json()));
+      if([serraData,vitoriaData,cariacicaData,vilaVelhaData].some(data=>!data.features?.length))throw new Error('Arquivos municipais sem bairros.');
     } catch(localError) {
       console.warn('GeoJSON local indisponível; consultando as camadas oficiais dos municípios.',localError);
       try {
-        [serraData,vitoriaData]=await Promise.all([requestLayer(LAYER_URL,serraParams),requestLayer(VITORIA_LAYER_URL,vitoriaParams)]);
-        source='serviços cartográficos das Prefeituras';
+        [serraData,vitoriaData,cariacicaData,vilaVelhaData]=await Promise.all([requestLayer(LAYER_URL,serraParams),requestLayer(VITORIA_LAYER_URL,vitoriaParams),requestLayer(GEOBASES_WFS_URL,cariacicaParams),requestLayer(GEOBASES_WFS_URL,vilaVelhaParams)]);
+        source='camadas oficiais municipais e do GEOBASES/IJSN';
       } catch(remoteError) {
         $('mapLoading').innerHTML='<span class="error-mark">!</span><span>Não foi possível carregar o mapa de bairros. Verifique sua conexão e tente atualizar.</span>';
         $('coverageLabel').textContent='Mapa indisponível';
-        $('areaList').innerHTML='<div class="empty-list">Não foi possível carregar os arquivos locais nem as camadas oficiais de Serra e Vitória. Recarregue com conexão à internet.</div>';
+        $('areaList').innerHTML='<div class="empty-list">Não foi possível carregar os arquivos locais nem as camadas oficiais dos quatro municípios. Recarregue com conexão à internet.</div>';
         console.error('Erro carregando bairros metropolitanos:',localError,remoteError);
         return;
       }
     }
     const serraFeatures=serraData.features.filter(f=>f.geometry).map(f=>({...f,properties:{...f.properties,municipio:'Serra'}}));
     const vitoriaFeatures=vitoriaData.features.filter(f=>f.geometry).map(f=>({...f,properties:{...f.properties,area_id:`vitoria-${f.properties?.OBJECTID??f.properties?.objectid??f.id}`,municipio:'Vitória',tx_bairro:f.properties?.nome||f.properties?.tx_bairro||'Bairro'}}));
-    features=[...serraFeatures,...vitoriaFeatures];
+    const cariacicaFeatures=cariacicaData.features.filter(f=>f.geometry).map(f=>({...f,properties:{...f.properties,area_id:`cariacica-${f.properties?.OBJECTID??f.properties?.objectid??f.id}`,municipio:'Cariacica'}}));
+    const vilaVelhaFeatures=vilaVelhaData.features.filter(f=>f.geometry).map(f=>({...f,properties:{...f.properties,area_id:`vila-velha-${f.properties?.OBJECTID??f.properties?.objectid??f.id}`,municipio:'Vila Velha'}}));
+    features=[...serraFeatures,...vitoriaFeatures,...cariacicaFeatures,...vilaVelhaFeatures];
     geoLayer=L.geoJSON({type:'FeatureCollection',features},{style:layerStyle,onEachFeature}).addTo(map);
     map.fitBounds(geoLayer.getBounds(),{padding:[28,28],maxZoom:11});
     $('mapLoading').classList.add('hidden');
-    $('coverageLabel').textContent='210 áreas · Serra + Vitória';
-    $('coverageLabel').title=`210 polígonos oficiais: 129 bairros e Área Rural em Serra, 80 bairros em Vitória. Fonte: ${source}; Serra conforme Lei 4.514/2016 e Vitória conforme camada municipal Lei 8.611/2013.`;
+    $('coverageLabel').textContent='402 áreas · 4 municípios';
+    $('coverageLabel').title=`402 polígonos oficiais: Serra (129 bairros + Área Rural), Vitória (80), Cariacica (100) e Vila Velha (92). Fonte: ${source}; limites de Cariacica e Vila Velha conforme IJSN/GEOBASES 2020.`;
     renderAreas(); renderTeams(); renderStats(); refreshLabels();
   }
   let labelFrame = 0;
