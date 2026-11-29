@@ -73,25 +73,28 @@
   }
   async function loadNeighborhoods() {
     const params = new URLSearchParams({where:'1=1',outFields:'objectid,tx_bairro',returnGeometry:'true',outSR:'4326',f:'geojson',geometryPrecision:'5'});
-    let data, source='serviço cartográfico da Prefeitura';
+    let data, source='arquivo cartográfico oficial incluído no app';
     try {
-      const response=await fetch(`${LAYER_URL}?${params.toString()}`,{headers:{Accept:'application/geo+json, application/json'}});
+      const response=await fetch('./bairros-serra.geojson');
       if(!response.ok) throw new Error(`HTTP ${response.status}`);
       data=await response.json();
-      if(!data.features?.length) throw new Error(data.error?.message || 'A camada não retornou bairros.');
-    } catch(remoteError) {
-      console.warn('Camada online de bairros indisponível; usando o arquivo oficial incluído no app.',remoteError);
+      if(!data.features?.length) throw new Error('O arquivo oficial não contém bairros.');
+    } catch(localError) {
+      console.warn('Arquivo oficial do mapa indisponível; consultando a camada da Prefeitura.',localError);
       try {
-        const response=await fetch('./bairros-serra.geojson');
-        if(!response.ok) throw new Error(`HTTP ${response.status}`);
-        data=await response.json();
-        if(!data.features?.length) throw new Error('O arquivo local não contém bairros.');
-        source='arquivo cartográfico oficial incluído no app';
-      } catch(err) {
+        const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
+        try {
+          const response=await fetch(`${LAYER_URL}?${params.toString()}`,{headers:{Accept:'application/geo+json, application/json'},signal:controller.signal});
+          if(!response.ok) throw new Error(`HTTP ${response.status}`);
+          data=await response.json();
+        } finally { clearTimeout(timeout); }
+        if(!data.features?.length) throw new Error(data.error?.message || 'A camada não retornou bairros.');
+        source='serviço cartográfico da Prefeitura';
+      } catch(remoteError) {
         $('mapLoading').innerHTML='<span class="error-mark">!</span><span>Não foi possível carregar o mapa de bairros. Verifique sua conexão e tente atualizar.</span>';
         $('coverageLabel').textContent='Mapa indisponível';
-        $('areaList').innerHTML='<div class="empty-list">Não foi possível carregar a camada oficial nem a cópia de segurança do mapa. Recarregue a página com conexão à internet.</div>';
-        console.error('Erro carregando bairros Serra:',remoteError,err);
+        $('areaList').innerHTML='<div class="empty-list">Não foi possível carregar a camada oficial nem o arquivo de segurança do mapa. Recarregue a página com conexão à internet.</div>';
+        console.error('Erro carregando bairros Serra:',localError,remoteError);
         return;
       }
     }
