@@ -23,3 +23,9 @@
 .consultant-remove:hover{background:#fff0f0}
 .add-consultant{width:100%;margin-top:10px}
 @media(max-width:680px){.team-manage-consultants{font-size:8px;margin-left:0}.consultant-dialog{padding:18px 16px}.consultant-remove{padding:9px 8px}}
+
+/* Individual consultant commitments and shared territories */
+.team-choice.selected{border-color:#58a77e;background:#effaf4;box-shadow:inset 0 0 0 1px #58a77e}
+.team-choice.selected span:after{content:' · selecionada';font-size:8px;color:#248458;font-weight:700}
+.individual-hint{margin:5px 0 8px;line-height:1.45}
+.area-report-draft select.text-field{min-height:36px}
