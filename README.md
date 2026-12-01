@@ -10,13 +10,13 @@ As instruções técnicas e o esquema do banco estão em [supabase/README.md](su
 
 ## Recursos do painel
 
-- Cadastro de supervisor com criação automática da equipe própria e confirmação por e-mail.
+- Cadastro de supervisor com criação automática da equipe própria.
 - Login e recuperação de senha por e-mail; somente gerente e supervisores entram no painel.
 - Foto de perfil privada, com envio de imagem até 5 MB.
-- Supervisores cadastram consultores na equipe e selecionam quem estará presente em cada bairro e data.
-- Metas diárias de contratos e cotações, ação planejada e observações por bairro.
+- Supervisores cadastram consultores na equipe e lançam um compromisso individual por vez, com bairro, consultor, data, metas e ação planejada.
+- Mais de uma equipe pode ser atribuída ao mesmo bairro; vários consultores podem receber compromissos individuais para a mesma região.
 - Gerente acompanha as equipes, vê todas as programações e extrai relatório diário em CSV.
-- Atualização em tempo real e dados protegidos por Row Level Security.
+- Atualização em tempo real e dados protegidos por Row Level Security: supervisores registram compromissos só para consultores das próprias equipes; gerentes veem todos.
 
 O mapa interativo reúne 129 bairros e a área rural de Serra, 80 bairros de Vitória, 100 bairros de Cariacica e 92 bairros de Vila Velha, todos em polígonos clicáveis e separados por município. Os limites de Serra vêm da camada **PLA_BairroLei45142016**; os de Vitória, da camada **Limite dos bairros — Lei 8.611/2013**; os de Cariacica e Vila Velha, da camada estadual **IJSN — Bairros ES (2020)**, com limites oficiais e referências às Prefeituras. Os GeoJSONs municipais ficam incluídos no app como cópias cartográficas, com consulta às camadas oficiais como reserva. O mapa-base usa OpenStreetMap.
 
