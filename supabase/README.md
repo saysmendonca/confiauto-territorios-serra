@@ -12,8 +12,8 @@ A conta administradora é `supervisaoconfiauto@gmail.com`. Somente gerente e sup
 
 ## Dados do app
 
-Supervisores podem selecionar vários bairros e registrar, para cada bairro e data, os integrantes presentes, as metas de contratos e cotações, a ação planejada e uma observação opcional. Gerentes veem os relatos de todas as equipes; cada supervisor acessa apenas seus próprios registros. Cada registro aparece no mapa com marcador de data e local. Os dados recebem atualizações em tempo real e as fotos de perfil ficam privadas no Supabase Storage.
+Supervisores registram um compromisso por vez, associando uma equipe própria, um consultor, um bairro e uma data. Cada linha guarda metas individuais de contratos e cotações, ação planejada e observação opcional. Compromissos diferentes podem compartilhar o mesmo bairro, inclusive de equipes diferentes. Gerentes veem os compromissos de todas as equipes; cada supervisor vê apenas os próprios. O gerente atribui uma ou mais equipes a cada bairro. Os dados recebem atualizações em tempo real e as fotos de perfil ficam privadas no Supabase Storage.
 
 ## Atualização do projeto existente
 
-Execute `migrations/20261129_supervisor_owned_teams.sql` no Supabase SQL Editor para limpar os relatórios e equipes antigas, habilitar equipes próprias por supervisor e criar a função de cadastro seguro. O cadastro público deve ficar ativado: o trigger do banco força todo novo cadastro a receber o perfil supervisor, e consultores não podem entrar no painel. Relatórios diários contêm presença de consultores, metas de contratos e cotações, ação planejada e observações. O gerente pode exportar por data um CSV com os totais do dia.
+As migrations de supabase/migrations foram aplicadas na ordem das datas ao projeto existente. A migration 20261201_individual_consultant_commitments.sql adiciona compromissos individuais e atribuições compartilhadas de bairro/equipe, sem apagar relatos existentes. O cadastro público deve permanecer ativado: o trigger força todo novo cadastro a receber o perfil supervisor; consultores não recebem login. O gerente pode exportar por data um CSV com uma linha por consultor e os totais do dia.
