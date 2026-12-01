@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
-  <link rel="stylesheet" href="styles.css?v=consultores-gerenciar-20261129" />
+  <link rel="stylesheet" href="styles.css?v=compromisso-individual-multiequipe-20261201" />
 </head>
 <body>
   <div class="app-shell">
@@ -43,12 +43,12 @@
             <div class="sidebar-rule"></div>
             <div class="section-kicker">ATUAÇÃO EM CAMPO</div>
             <p id="fieldHelp" class="field-help"></p>
-            <button id="toggleReportMode" class="button button-primary report-mode-button" type="button">Selecionar bairros no mapa</button>
+            <button id="toggleReportMode" class="button button-primary report-mode-button" type="button">Cadastrar compromisso individual</button>
             <div id="reportEditor" class="report-editor" hidden>
-              <div class="selected-area-head"><strong id="selectedAreaCount">0 bairros selecionados</strong><button id="clearSelection" type="button" class="text-button">Limpar</button></div>
+              <div class="selected-area-head"><strong id="selectedAreaCount">Nenhum bairro selecionado</strong><button id="clearSelection" type="button" class="text-button">Trocar bairro</button></div>
               <label class="field-label" for="actionDate">Data da ação</label><input class="text-field" id="actionDate" type="date">
               <div id="selectedAreaInputs" class="selected-area-inputs"></div>
-              <button id="saveActionReport" class="button button-primary report-mode-button" type="button">Salvar programação diária</button>
+              <button id="saveActionReport" class="button button-primary report-mode-button" type="button">Salvar compromisso deste consultor</button>
             </div>
           </section>
 
@@ -81,7 +81,7 @@
       </section>
     </main>
   </div>
-  <dialog id="assignDialog" class="assign-dialog"><form method="dialog"><div class="dialog-top"><span class="dialog-icon"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5M5.5 9v11h13V9M9.5 20v-6h5v6"/></svg></span><button class="dialog-close" value="cancel" aria-label="Fechar">×</button></div><p class="section-kicker">ATRIBUIR TERRITÓRIO</p><h2 id="dialogArea">Nome do bairro</h2><p class="dialog-copy">Escolha a equipe responsável por este bairro.</p><div class="select-label">EQUIPE</div><div id="teamChoices" class="team-choices"></div><div class="dialog-actions"><button id="unassignBtn" type="button" class="button button-quiet">Remover equipe</button><button value="cancel" class="button button-primary" id="cancelAssign">Concluir</button></div></form></dialog>
+  <dialog id="assignDialog" class="assign-dialog"><form method="dialog"><div class="dialog-top"><span class="dialog-icon"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5M5.5 9v11h13V9M9.5 20v-6h5v6"/></svg></span><button class="dialog-close" value="cancel" aria-label="Fechar">×</button></div><p class="section-kicker">ATRIBUIR TERRITÓRIO</p><h2 id="dialogArea">Nome do bairro</h2><p class="dialog-copy">Selecione uma ou mais equipes para esta região. As equipes podem compartilhar o mesmo bairro.</p><div class="select-label">EQUIPES</div><div id="teamChoices" class="team-choices"></div><div class="dialog-actions"><button id="unassignBtn" type="button" class="button button-quiet">Remover todas</button><button value="cancel" class="button button-primary" id="saveAssignBtn" type="button">Salvar equipes</button></div></form></dialog>
   <dialog id="teamDialog" class="team-dialog"><form method="dialog" id="teamForm"><div class="dialog-top"><span class="dialog-icon green-icon"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.3"/><path d="M3 20v-1.5a6 6 0 0 1 12 0V20M16 5.5a3.2 3.2 0 0 1 0 6.2m2 2.1a5 5 0 0 1 3 4.6V20"/></svg></span><button class="dialog-close" value="cancel" aria-label="Fechar">×</button></div><p class="section-kicker">CONFIGURAÇÃO DA EQUIPE</p><h2 id="teamDialogTitle">Minha equipe</h2><input type="hidden" id="teamIdInput"><label class="field-label" for="teamNameInput">Nome da equipe</label><input class="text-field" id="teamNameInput" placeholder="Ex.: Equipe Norte" maxlength="36" required><label class="field-label" for="teamRepInput">Consultores da equipe <span>um nome por linha</span></label><textarea class="text-field textarea" id="teamRepInput" rows="4" placeholder="Nome do consultor 1&#10;Nome do consultor 2"></textarea><label class="field-label">Cor da equipe</label><div id="colorChoices" class="color-choices"></div><div class="dialog-actions"><button class="button button-primary" id="saveTeamBtn" value="save">Salvar equipe</button></div></form></dialog>
   <dialog id="consultantDialog" class="team-dialog consultant-dialog"><form method="dialog" id="consultantForm"><div class="dialog-top"><span class="dialog-icon green-icon"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.3"/><path d="M3 20v-1.5a6 6 0 0 1 12 0V20M16 5.5a3.2 3.2 0 0 1 0 6.2m2 2.1a5 5 0 0 1 3 4.6V20"/></svg></span><button class="dialog-close" value="cancel" aria-label="Fechar">×</button></div><p class="section-kicker">CADASTRO DA EQUIPE</p><h2>Consultores</h2><p class="dialog-copy">Adicione, edite ou remova os nomes dos consultores da sua equipe.</p><input type="hidden" id="consultantTeamId"><div id="consultantRows" class="consultant-rows"></div><button id="addConsultantBtn" class="button button-quiet add-consultant" type="button">+ Adicionar consultor</button><div class="dialog-actions"><button class="button button-primary" id="saveConsultantsBtn" value="save">Salvar consultores</button></div></form></dialog>
   <dialog id="loginDialog" class="team-dialog login-dialog"><form id="loginForm"><div class="dialog-top"><img class="brand-logo" src="https://confiauto.online/brand/Logo-Confiauto-2024-2048x424.png" alt="Confiauto"><span class="dialog-icon"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></span></div><p class="section-kicker">ACESSO DA OPERAÇÃO</p><h2 id="authHeading">Entrar no painel</h2><p id="loginMessage" class="dialog-copy">Entre com seu e-mail e senha.</p><div id="signupFields" hidden><label class="field-label" for="signupFullName">Seu nome completo</label><input class="text-field" id="signupFullName" maxlength="100" autocomplete="name"><label class="field-label" for="signupTeamName">Nome da sua equipe</label><input class="text-field" id="signupTeamName" maxlength="36" placeholder="Ex.: Equipe Norte"></div><div id="loginFields"><label class="field-label" for="loginEmail">E-mail</label><input class="text-field" id="loginEmail" type="email" autocomplete="username" required><label class="field-label" for="loginPassword">Senha</label><input class="text-field" id="loginPassword" type="password" autocomplete="current-password" required></div><button id="loginSubmit" class="button button-primary report-mode-button" type="submit">Entrar</button><button id="forgotPasswordBtn" class="text-button password-reset-button" type="button">Esqueci minha senha</button><button id="authModeToggle" class="text-button" type="button">Criar acesso de supervisor</button><p class="login-error" id="loginError" role="alert"></p></form></dialog>
@@ -90,6 +90,6 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script src="supabase-config.js"></script>
-  <script src="app.js?v=consultores-gerenciar-20261129"></script>
+  <script src="app.js?v=compromisso-individual-multiequipe-20261201"></script>
 </body>
 </html>
