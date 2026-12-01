@@ -7,25 +7,22 @@
   try { localStorage.removeItem('confiauto-serra-territorios-v1'); } catch (e) { /* private browsing storage may be unavailable */ }
   const PALETTE = ['#2563eb','#e11d48','#059669','#7c3aed','#ea580c','#0891b2','#a16207','#db2777','#4d7c0f','#475569'];
   let state = readState();
-  let map, geoLayer, features = [], featureById = new Map(), currentArea = null, selectedColor = PALETTE[0], filter = 'all', search = '';
+  let map, geoLayer, features = [], featureById = new Map(), currentArea = null, assignDraftTeamIds = new Set(), selectedColor = PALETTE[0], filter = 'all', search = '';
   let supabaseClient = null, currentUser = null, currentProfile = null, actionReports = [], selectedAreaIds = new Set(), reportDrafts = new Map(), profileCache = new Map(), reportsChannel = null, reportMarkers = null, accessNotice = '';
   let toastTimer;
   const $ = (id) => document.getElementById(id);
 
   function readState() {
-    try {
-      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
-      if (saved && Array.isArray(saved.teams) && saved.assignments) {
-        return saved;
-      }
-    } catch (e) { /* malformed local data is ignored */ }
+    // Team and territory data come from Supabase after sign-in; do not expose
+    // another user's cached team roster before authentication.
     return { teams: [], assignments: {} };
   }
   function save() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
   function esc(v) { return String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-  function colorFor(id) { return state.teams.find(t => t.id === state.assignments[id])?.color || null; }
-  function assignedLabel(id) { return state.teams.find(t => t.id === state.assignments[id])?.name || ''; }
-  function counts() { const c = {}; state.teams.forEach(t => c[t.id] = 0); Object.values(state.assignments).forEach(id => {if (id in c) c[id]++;}); return c; }
+  function assignedTeamIds(id) { const value=state.assignments[id];return Array.isArray(value)?value:(value?[value]:[]); }
+  function colorFor(id) { const ids=assignedTeamIds(id);return state.teams.find(t=>ids.includes(t.id))?.color||null; }
+  function assignedLabel(id) { return assignedTeamIds(id).map(teamId=>state.teams.find(t=>t.id===teamId)?.name).filter(Boolean).join(' + '); }
+  function counts() { const c = {}; state.teams.forEach(t => c[t.id] = 0); Object.values(state.assignments).flatMap(value=>Array.isArray(value)?value:(value?[value]:[])).forEach(id=>{if(id in c)c[id]++;}); return c; }
   function toast(message) { const el=$('toast'); el.textContent=message; el.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.classList.remove('show'),2400); }
   function localDateValue(date=new Date()) { const local=new Date(date.getTime()-date.getTimezoneOffset()*60000);return local.toISOString().slice(0,10); }
 
@@ -171,23 +168,39 @@
     renderTeams();renderAreas();renderStats();refreshLabels();
   }
   function openAssign(feature) {
-    currentArea=feature; const id=featureId(feature), current=state.assignments[id];
+    if(currentProfile?.role!=='admin')return;
+    currentArea=feature; const id=featureId(feature);assignDraftTeamIds=new Set(assignedTeamIds(id));
     $('dialogArea').textContent=featurePlaceName(feature);
-    $('teamChoices').innerHTML=state.teams.map(t=>`<button class="team-choice ${current===t.id?'selected':''}" type="button" data-assign-team="${esc(t.id)}"><i style="background:${esc(t.color)}"></i><span>${esc(t.name)}</span><small>${(counts()[t.id]||0)} bairros</small></button>`).join('') || '<div class="empty-list">Cadastre uma equipe antes de atribuir este bairro.</div>';
+    $('teamChoices').innerHTML=state.teams.map(t=>`<button class="team-choice ${assignDraftTeamIds.has(t.id)?'selected':''}" type="button" data-assign-team="${esc(t.id)}"><i style="background:${esc(t.color)}"></i><span>${esc(t.name)}</span><small>${(counts()[t.id]||0)} bairros</small></button>`).join('') || '<div class="empty-list">Nenhuma equipe cadastrada.</div>';
     document.querySelectorAll('[data-assign-team]').forEach(btn=>btn.addEventListener('click',()=>{
-      state.assignments[id]=btn.dataset.assignTeam; save(); $('assignDialog').close(); repaint(); toast(`${featurePlaceName(feature)} atribuído a ${state.teams.find(t=>t.id===btn.dataset.assignTeam)?.name}.`);
+      const teamId=btn.dataset.assignTeam;if(assignDraftTeamIds.has(teamId))assignDraftTeamIds.delete(teamId);else assignDraftTeamIds.add(teamId);
+      btn.classList.toggle('selected',assignDraftTeamIds.has(teamId));
     }));
-    $('unassignBtn').style.visibility=current?'visible':'hidden';
-    $('unassignBtn').onclick=()=>{delete state.assignments[id];save();$('assignDialog').close();repaint();toast('Equipe removida do bairro.');};
+    $('unassignBtn').style.visibility=assignDraftTeamIds.size?'visible':'hidden';
+    $('unassignBtn').onclick=()=>{assignDraftTeamIds.clear();saveAreaAssignments(feature);};
     $('assignDialog').showModal();
+  }
+  async function saveAreaAssignments(feature=currentArea) {
+    if(!feature||currentProfile?.role!=='admin')return;
+    const areaId=featureId(feature),areaName=featurePlaceName(feature),previous=new Set(assignedTeamIds(areaId)),next=assignDraftTeamIds;
+    const added=[...next].filter(teamId=>!previous.has(teamId)),removed=[...previous].filter(teamId=>!next.has(teamId));
+    if(added.length){
+      const {error}=await supabaseClient.from('area_team_assignments').insert(added.map(team_id=>({area_id:areaId,area_name:areaName,team_id,assigned_by:currentUser.id})));
+      if(error){toast(`Não foi possível atribuir as equipes: ${error.message}`);return;}
+    }
+    if(removed.length){
+      const {error}=await supabaseClient.from('area_team_assignments').delete().eq('area_id',areaId).in('team_id',removed);
+      if(error){toast(`Não foi possível atualizar as equipes: ${error.message}`);return;}
+    }
+    const {error}=await loadAssignmentsFromBackend();
+    if(error){toast(`As equipes foram salvas, mas não foi possível atualizar o mapa: ${error.message}`);return;}
+    $('assignDialog').close();repaint();toast(next.size?`${next.size} equipes atribuídas a ${areaName}.`:`Equipes removidas de ${areaName}.`);
   }
   function openTeamDialog(id=null) {
     const team=state.teams.find(t=>t.id===id); $('teamDialogTitle').textContent=team?'Editar equipe':'Criar minha equipe';
     $('teamIdInput').value=team?.id||''; $('teamNameInput').value=team?.name||''; $('teamRepInput').value=(team?.reps||[]).join('\n'); selectedColor=team?.color||PALETTE[state.teams.length%PALETTE.length];
-    $('deleteTeamBtn').hidden=true;
     $('colorChoices').innerHTML=PALETTE.map(c=>`<button type="button" class="color-choice ${c===selectedColor?'active':''}" data-color="${c}" style="background:${c}" aria-label="Selecionar cor ${c}"></button>`).join('');
     document.querySelectorAll('[data-color]').forEach(btn=>btn.addEventListener('click',()=>{selectedColor=btn.dataset.color;document.querySelectorAll('[data-color]').forEach(b=>b.classList.toggle('active',b.dataset.color===selectedColor));}));
-    $('deleteTeamBtn').onclick=null;
     $('teamDialog').showModal();
     setTimeout(()=>$('teamNameInput').focus(),50);
   }
@@ -219,9 +232,9 @@
   }
   function exportCsv() {
     if(!features.length){toast('Carregue os bairros antes de exportar.');return;}
-    const rows=[['Município','Bairro','Equipe','Cor','Colaboradores'],...features.map(f=>{
-      const t=state.teams.find(x=>x.id===state.assignments[featureId(f)]);
-      return [municipalityName(f),featureName(f),t?.name||'',t?.color||'',(t?.reps||[]).join('; ')];
+    const rows=[['Município','Bairro','Equipe','Cor','Consultores'],...features.flatMap(f=>{
+      const teams=state.teams.filter(team=>assignedTeamIds(featureId(f)).includes(team.id));
+      return teams.length?teams.map(t=>[municipalityName(f),featureName(f),t.name,t.color,(t.reps||[]).join('; ')]):[[municipalityName(f),featureName(f),'','','']];
     })];
     const csv='\ufeff'+rows.map(row=>row.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(';')).join('\r\n');
     const blob=new Blob([csv],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='confiauto-divisao-serra.csv';a.click();URL.revokeObjectURL(url);toast('Arquivo CSV exportado.');
@@ -232,10 +245,10 @@
     const rows=actionReports.filter(report=>report.action_date===date);
     if(!rows.length){toast('Não há programações registradas nesta data.');return;}
     const safe=value=>{const text=String(value??'');return '"'+(/^[=+\-@]/.test(text)?"'":"")+text.replaceAll('"','""')+'"';};
-    const headers=['Data','Município','Bairro / região','Supervisor','Equipe','Consultores presentes','Meta de contratos','Meta de cotações','Ação planejada','Observação'];
+    const headers=['Data','Município','Bairro / região','Supervisor','Equipe','Consultor','Compromisso de contratos','Compromisso de cotações','Ação planejada','Observação'];
     const records=rows.map(report=>{
-      const feature=features.find(item=>featureId(item)===report.area_id),team=state.teams.find(item=>item.id===report.profile?.team_id);
-      return [new Date(`${date}T12:00:00`).toLocaleDateString('pt-BR'),municipalityName(feature||{}),report.area_name,report.profile?.full_name||'Supervisor',team?.name||'Sem equipe',(report.consultants||[]).join(', '),report.contracts_target??'',report.quotes_target??'',report.action_plan||'',report.observation||''];
+      const feature=features.find(item=>featureId(item)===report.area_id),team=state.teams.find(item=>item.id===report.team_id)||state.teams.find(item=>item.id===report.profile?.team_id);
+      return [new Date(`${date}T12:00:00`).toLocaleDateString('pt-BR'),municipalityName(feature||{}),report.area_name,report.profile?.full_name||'Supervisor',team?.name||'Sem equipe',report.consultant_name||(report.consultants||[]).join(', '),report.contracts_target??'',report.quotes_target??'',report.action_plan||'',report.observation||''];
     });
     const totalContracts=rows.reduce((sum,report)=>sum+Number(report.contracts_target||0),0),totalQuotes=rows.reduce((sum,report)=>sum+Number(report.quotes_target||0),0);
     records.push(['TOTAL DO DIA','','','','','',''+totalContracts,''+totalQuotes,'','']);
@@ -282,8 +295,13 @@
     const {data,error}=await supabaseClient.from('teams').select('id,name,color,supervisor_id,consultants').order('name');
     if(error)throw error;
     state.teams=(data||[]).map(team=>({...team,reps:team.consultants||[]}));
-    const validTeamIds=new Set(state.teams.map(team=>team.id));
-    state.assignments=Object.fromEntries(Object.entries(state.assignments).filter(([,teamId])=>validTeamIds.has(teamId)));save();
+    save();
+  }
+  async function loadAssignmentsFromBackend() {
+    const {data,error}=await supabaseClient.from('area_team_assignments').select('area_id,team_id');
+    if(error)return {error};
+    const assignments={};(data||[]).forEach(row=>(assignments[row.area_id]??=[]).push(row.team_id));
+    state.assignments=assignments;save();return {error:null};
   }
   function renderSupervisorList(profiles) {
     $('supervisorList').innerHTML=profiles.filter(p=>p.role==='supervisor').map(profile=>{
@@ -308,10 +326,10 @@
     const feed=$('reportFeed'); if(!feed)return;
     if(!actionReports.length){feed.innerHTML='<div class="empty-list">Nenhuma ação registrada para este período.</div>';return;}
     feed.innerHTML=actionReports.map(report=>{
-      const team=state.teams.find(t=>t.id===report.profile?.team_id);
-      const names=(report.consultants||[]).join(', ')||'Sem integrantes informados';
+      const team=state.teams.find(t=>t.id===report.team_id)||state.teams.find(t=>t.id===report.profile?.team_id);
+      const names=report.consultant_name||(report.consultants||[]).join(', ')||'Sem consultor informado';
       const commitments=report.contracts_target!=null||report.quotes_target!=null?`<span class="report-consultants">Meta: ${Number(report.contracts_target||0)} contratos · ${Number(report.quotes_target||0)} cotações</span>`:'';
-      return `<button class="report-card" type="button" data-report-id="${esc(report.id)}"><span class="report-card-top"><strong>${esc(report.area_name)}</strong><time>${esc(new Date(`${report.action_date}T12:00:00`).toLocaleDateString('pt-BR'))}</time></span><span class="report-person">${esc(report.profile?.full_name||'Supervisor')} · ${esc(team?.name||'Sem equipe')}</span><span class="report-consultants">${esc(names)}</span>${commitments}${report.action_plan?`<span class="report-observation"><b>Ação:</b> ${esc(report.action_plan)}</span>`:''}${report.observation?`<span class="report-observation">${esc(report.observation)}</span>`:''}</button>`;
+      return `<button class="report-card" type="button" data-report-id="${esc(report.id)}"><span class="report-card-top"><strong>${esc(report.area_name)}</strong><time>${esc(new Date(`${report.action_date}T12:00:00`).toLocaleDateString('pt-BR'))}</time></span><span class="report-person">${esc(team?.name||'Sem equipe')} · Resp.: ${esc(report.profile?.full_name||'Supervisor')}</span><span class="report-consultants"><b>Consultor:</b> ${esc(names)}</span>${commitments}${report.action_plan?`<span class="report-observation"><b>Ação:</b> ${esc(report.action_plan)}</span>`:''}${report.observation?`<span class="report-observation">${esc(report.observation)}</span>`:''}</button>`;
     }).join('');
     feed.querySelectorAll('[data-report-id]').forEach(btn=>btn.addEventListener('click',()=>openReportDetail(actionReports.find(r=>r.id===btn.dataset.reportId))));
   }
@@ -321,23 +339,25 @@
     reportMarkers.clearLayers();
     const newestByArea=new Map();
     actionReports.forEach(report=>{
-      const previous=newestByArea.get(report.area_id);
-      if(!previous||`${report.action_date}-${report.created_at}`>`${previous.action_date}-${previous.created_at}`)newestByArea.set(report.area_id,report);
+      const entry=newestByArea.get(report.area_id)||{report,count:0};entry.count++;
+      if(`${report.action_date}-${report.created_at}`>`${entry.report.action_date}-${entry.report.created_at}`)entry.report=report;
+      newestByArea.set(report.area_id,entry);
     });
-    newestByArea.forEach(report=>{
+    newestByArea.forEach(({report,count})=>{
       const layer=featureById.get(report.area_id);if(!layer)return;
       const date=new Date(`${report.action_date}T12:00:00`).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'});
-      const person=report.profile?.full_name||'Atividade';
-      const marker=L.marker(layer.getBounds().getCenter(),{keyboard:true,icon:L.divIcon({className:'',iconSize:[112,34],iconAnchor:[56,17],html:`<button class="activity-map-chip" type="button" title="${esc(report.area_name)} · ${esc(date)} · ${esc(person)}"><span>${esc(date)}</span><b>${esc(person.split(/\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase())}</b></button>`})});
+      const consultant=report.consultant_name||(report.consultants||[]).join(', ')||'Atividade';
+      const marker=L.marker(layer.getBounds().getCenter(),{keyboard:true,icon:L.divIcon({className:'',iconSize:[112,34],iconAnchor:[56,17],html:`<button class="activity-map-chip" type="button" title="${esc(report.area_name)} · ${esc(date)} · ${esc(count)} compromissos: ${esc(consultant)}"><span>${esc(date)}</span><b>${count>1?count:esc(consultant.split(/\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase())}</b></button>`})});
       marker.on('click',()=>openReportDetail(report));
       marker.addTo(reportMarkers);
     });
   }
   function openReportDetail(report) {
     if(!report)return;
-    const team=state.teams.find(t=>t.id===report.profile?.team_id);
+    const team=state.teams.find(t=>t.id===report.team_id)||state.teams.find(t=>t.id===report.profile?.team_id);
     $('reportDetailArea').textContent=report.area_name;
-    $('reportDetailBody').innerHTML=`<div class="detail-line"><span>Data da atividade</span><strong>${esc(new Date(`${report.action_date}T12:00:00`).toLocaleDateString('pt-BR'))}</strong></div><div class="detail-line"><span>Registrado por</span><strong>${esc(report.profile?.full_name||'—')}</strong></div><div class="detail-line"><span>Equipe</span><strong>${esc(team?.name||'Sem equipe')}</strong></div>${(report.consultants||[]).length?`<div class="detail-block"><span>Integrantes presentes</span><strong>${esc((report.consultants||[]).join(', '))}</strong></div>`:''}${report.contracts_target!=null?`<div class="detail-line"><span>Compromisso de contratos</span><strong>${Number(report.contracts_target)}</strong></div>`:''}${report.quotes_target!=null?`<div class="detail-line"><span>Compromisso de cotações</span><strong>${Number(report.quotes_target)}</strong></div>`:''}${report.action_plan?`<div class="detail-block"><span>Ação programada para o dia</span><p>${esc(report.action_plan)}</p></div>`:''}${report.observation?`<div class="detail-block"><span>${report.profile?.role==='consultant'?'Programação / observação':'Observação para o gerente'}</span><p>${esc(report.observation)}</p></div>`:''}`;
+    const consultant=report.consultant_name||(report.consultants||[]).join(', ');
+    $('reportDetailBody').innerHTML=`<div class="detail-line"><span>Data da atividade</span><strong>${esc(new Date(`${report.action_date}T12:00:00`).toLocaleDateString('pt-BR'))}</strong></div><div class="detail-line"><span>Consultor</span><strong>${esc(consultant||'—')}</strong></div><div class="detail-line"><span>Equipe</span><strong>${esc(team?.name||'Sem equipe')}</strong></div><div class="detail-line"><span>Registrado por</span><strong>${esc(report.profile?.full_name||'—')}</strong></div>${report.contracts_target!=null?`<div class="detail-line"><span>Compromisso de contratos</span><strong>${Number(report.contracts_target)}</strong></div>`:''}${report.quotes_target!=null?`<div class="detail-line"><span>Compromisso de cotações</span><strong>${Number(report.quotes_target)}</strong></div>`:''}${report.action_plan?`<div class="detail-block"><span>Ação programada para o dia</span><p>${esc(report.action_plan)}</p></div>`:''}${report.observation?`<div class="detail-block"><span>Observação para o gerente</span><p>${esc(report.observation)}</p></div>`:''}`;
     $('reportDetailDialog').showModal();
   }
   function renderRolePanels(profiles=[]) {
@@ -352,7 +372,7 @@
       $('fieldHelp').textContent='';
       renderSupervisorList(profiles);
     } else if(supervisor) {
-      $('fieldHelp').textContent=currentProfile.team_id?`Selecione bairros e planeje os integrantes, as metas diárias e as ações da equipe ${state.teams.find(t=>t.id===currentProfile.team_id)?.name||''}.`:'Crie sua equipe e cadastre os consultores para começar a programar as ações.';
+      $('fieldHelp').textContent=currentProfile.team_id?`Cadastre um compromisso por vez: escolha o bairro, a equipe, um consultor e as metas individuais.`:'Crie sua equipe e cadastre os consultores para começar a programar as ações.';
       $('toggleReportMode').disabled=!currentProfile.team_id;
     } else if(consultant) {
       $('fieldHelp').textContent='Escolha seu bairro de atuação, a data e descreva sua programação. O registro aparecerá no mapa para sua equipe.';
@@ -361,59 +381,60 @@
     }
   }
   function updateSelectionCount() {
-    $('selectedAreaCount').textContent=`${selectedAreaIds.size} ${selectedAreaIds.size===1?'bairro selecionado':'bairros selecionados'}`;
+    $('selectedAreaCount').textContent=selectedAreaIds.size?'1 bairro selecionado':'Nenhum bairro selecionado';
     renderSelectedAreaInputs();
     if(geoLayer)geoLayer.setStyle(layerStyle);
     renderAreas();
   }
   function draftForArea(id) {
     if(reportDrafts.has(id))return reportDrafts.get(id);
-    const saved=actionReports.find(report=>report.area_id===id&&report.action_date===$('actionDate').value);
-    return saved?{consultants:(saved.consultants||[]).join('\n'),observation:saved.observation||'',contracts_target:saved.contracts_target??0,quotes_target:saved.quotes_target??0,action_plan:saved.action_plan||''}:{consultants:'',observation:'',contracts_target:0,quotes_target:0,action_plan:''};
+    const team=state.teams.find(item=>item.supervisor_id===currentUser?.id);
+    return {team_id:team?.id||'',consultant_name:'',observation:'',contracts_target:0,quotes_target:0,action_plan:''};
   }
   function renderSelectedAreaInputs() {
     const wrapper=$('selectedAreaInputs');
     if(!wrapper)return;
-    const supervisor=currentProfile?.role==='supervisor';
+    if(currentProfile?.role!=='supervisor'){wrapper.innerHTML='';return;}
     wrapper.innerHTML=[...selectedAreaIds].map(id=>{
       const feature=features.find(item=>featureId(item)===id),name=featurePlaceName(feature||{}),draft=draftForArea(id);
-      const roster=state.teams.find(t=>t.supervisor_id===currentUser?.id)?.reps||[],picked=(draft.consultants||'').split(/[\n,;]/).map(x=>x.trim()).filter(Boolean);
-      const rosterChoices=roster.length?`<div class="consultant-picks">${roster.map((person,index)=>`<label><input type="checkbox" data-consultant-area="${esc(id)}" value="${esc(person)}" ${picked.includes(person)?'checked':''}><span>${esc(person)}</span></label>`).join('')}</div>`:'<p class="roster-empty">Cadastre os consultores na sua equipe antes de programar este bairro.</p>';
-      return `<section class="area-report-draft"><strong>${esc(name)}</strong>${supervisor?`<span class="field-label">Consultores presentes</span>${rosterChoices}<div class="commitment-grid"><label class="field-label" for="contracts-${esc(id)}">Meta de contratos</label><input class="text-field" id="contracts-${esc(id)}" type="number" min="0" step="1" value="${esc(draft.contracts_target)}"><label class="field-label" for="quotes-${esc(id)}">Meta de cotações</label><input class="text-field" id="quotes-${esc(id)}" type="number" min="0" step="1" value="${esc(draft.quotes_target)}"></div><label class="field-label" for="action-plan-${esc(id)}">Ação que será executada no dia</label><textarea class="text-field textarea" id="action-plan-${esc(id)}" rows="3" maxlength="1500" placeholder="Ex.: prospecção em empresas, visitas agendadas, retorno de cotações...">${esc(draft.action_plan)}</textarea>`:currentProfile?.role==='consultant'?'':`<label class="field-label" for="consultants-${esc(id)}">Integrantes presentes <span>um por linha</span></label><textarea class="text-field textarea" id="consultants-${esc(id)}" rows="2" placeholder="Nome de cada integrante">${esc(draft.consultants)}</textarea>`}<label class="field-label" for="observation-${esc(id)}">${currentProfile?.role==='consultant'?'Programação / observação':'Observação para o gerente'}${supervisor?' (opcional)':''}</label><textarea class="text-field textarea" id="observation-${esc(id)}" rows="2" maxlength="1500" placeholder="${currentProfile?.role==='consultant'?'Descreva sua programação, horários e ponto de atendimento':'Recado adicional para o gerente'}">${esc(draft.observation)}</textarea></section>`;
+      const teams=state.teams.filter(team=>team.supervisor_id===currentUser?.id),selectedTeam=teams.find(team=>team.id===draft.team_id)||teams[0],roster=selectedTeam?.reps||[];
+      const teamOptions=teams.map(team=>`<option value="${esc(team.id)}" ${selectedTeam?.id===team.id?'selected':''}>${esc(team.name)}</option>`).join('');
+      const consultantOptions=roster.map(person=>`<option value="${esc(person)}" ${draft.consultant_name===person?'selected':''}>${esc(person)}</option>`).join('');
+      return `<section class="area-report-draft"><strong>${esc(name)}</strong><p class="dialog-copy individual-hint">Este formulário registra o compromisso de um consultor. Para outra pessoa, salve e cadastre o próximo.</p><label class="field-label" for="team-${esc(id)}">Equipe</label><select class="text-field" id="team-${esc(id)}" ${teams.length<=1?'disabled':''}>${teamOptions||'<option value="">Nenhuma equipe</option>'}</select><label class="field-label" for="consultant-${esc(id)}">Consultor</label><select class="text-field" id="consultant-${esc(id)}" ${roster.length?'':'disabled'}><option value="">Selecione um consultor</option>${consultantOptions}</select>${!roster.length?'<p class="roster-empty">Cadastre consultores na equipe selecionada antes de lançar o compromisso.</p>':''}<div class="commitment-grid"><label class="field-label" for="contracts-${esc(id)}">Contratos previstos</label><input class="text-field" id="contracts-${esc(id)}" type="number" min="0" step="1" value="${esc(draft.contracts_target)}"><label class="field-label" for="quotes-${esc(id)}">Cotações previstas</label><input class="text-field" id="quotes-${esc(id)}" type="number" min="0" step="1" value="${esc(draft.quotes_target)}"></div><label class="field-label" for="action-plan-${esc(id)}">Ação que será executada no dia</label><textarea class="text-field textarea" id="action-plan-${esc(id)}" rows="3" maxlength="1500" placeholder="Ex.: prospecção em empresas, visitas agendadas, retorno de cotações...">${esc(draft.action_plan)}</textarea><label class="field-label" for="observation-${esc(id)}">Observação para o gerente (opcional)</label><textarea class="text-field textarea" id="observation-${esc(id)}" rows="2" maxlength="1500" placeholder="Informações adicionais do compromisso">${esc(draft.observation)}</textarea></section>`;
     }).join('');
     selectedAreaIds.forEach(id=>{
-      const consultants=$(`consultants-${id}`),observation=$(`observation-${id}`),contracts=$(`contracts-${id}`),quotes=$(`quotes-${id}`),actionPlan=$(`action-plan-${id}`);
-      const update=()=>reportDrafts.set(id,{consultants:consultants?consultants.value:[...document.querySelectorAll(`[data-consultant-area="${CSS.escape(id)}"]:checked`)].map(x=>x.value).join('\n'),observation:observation?.value||'',contracts_target:contracts?contracts.value:0,quotes_target:quotes?quotes.value:0,action_plan:actionPlan?.value||''});
-      [consultants,observation,contracts,quotes,actionPlan].forEach(input=>input?.addEventListener('input',update));
-      document.querySelectorAll(`[data-consultant-area="${CSS.escape(id)}"]`).forEach(input=>input.addEventListener('change',update));
+      const teamSelect=$(`team-${id}`),consultantSelect=$(`consultant-${id}`),observation=$(`observation-${id}`),contracts=$(`contracts-${id}`),quotes=$(`quotes-${id}`),actionPlan=$(`action-plan-${id}`);
+      const update=()=>reportDrafts.set(id,{team_id:teamSelect?.value||'',consultant_name:consultantSelect?.value||'',observation:observation?.value||'',contracts_target:contracts?.value??0,quotes_target:quotes?.value??0,action_plan:actionPlan?.value||''});
+      teamSelect?.addEventListener('change',()=>{update();const draft=reportDrafts.get(id);draft.consultant_name='';renderSelectedAreaInputs();});
+      consultantSelect?.addEventListener('change',()=>{
+        update();const saved=actionReports.find(report=>report.action_date===$('actionDate').value&&report.area_id===id&&report.team_id===teamSelect?.value&&report.consultant_name===consultantSelect.value);
+        if(saved){contracts.value=saved.contracts_target??0;quotes.value=saved.quotes_target??0;actionPlan.value=saved.action_plan||'';observation.value=saved.observation||'';update();}
+      });
+      [observation,contracts,quotes,actionPlan].forEach(input=>input?.addEventListener('input',update));
     });
   }
   function toggleSelectedArea(feature) {
     const id=featureId(feature);
-    if(selectedAreaIds.has(id))selectedAreaIds.delete(id);else selectedAreaIds.add(id);
+    if(selectedAreaIds.has(id))selectedAreaIds.delete(id);else{selectedAreaIds.clear();reportDrafts.clear();selectedAreaIds.add(id);}
     $('reportEditor').hidden=false;
     updateSelectionCount();
   }
   async function submitActionReport() {
-    if(!selectedAreaIds.size){toast('Selecione pelo menos um bairro no mapa.');return;}
+    if(selectedAreaIds.size!==1){toast('Selecione um bairro para cadastrar um compromisso individual.');return;}
     const date=$('actionDate').value;
     if(!date){$('actionDate').focus();toast('Informe a data da ação.');return;}
-    for(const id of selectedAreaIds){
-      const existing=draftForArea(id),consultantInputs=[...document.querySelectorAll(`[data-consultant-area="${CSS.escape(id)}"]:checked`)],consultantText=$(`consultants-${id}`)?.value??existing.consultants??'',consultants=consultantInputs.length?consultantInputs.map(x=>x.value):consultantText.split(/[\n,;]/).map(x=>x.trim()).filter(Boolean);
-      const observation=($(`observation-${id}`)?.value??existing.observation??'').trim();
-      const actionPlan=($(`action-plan-${id}`)?.value??existing.action_plan??'').trim();
-      if(currentProfile.role==='supervisor'&&!consultants.length){$(`consultants-${id}`)?.focus();toast(`Informe os integrantes presentes em ${featurePlaceName(features.find(f=>featureId(f)===id)||{})}.`);return;}
-      if(currentProfile.role==='supervisor'&&!actionPlan){$(`action-plan-${id}`)?.focus();toast('Descreva a ação que será executada no dia.');return;}
-      if(currentProfile.role==='consultant'&&!observation){$(`observation-${id}`)?.focus();toast('Descreva sua programação para esta atividade.');return;}
-      const contracts=$(`contracts-${id}`)?.value??existing.contracts_target??0,quotes=$(`quotes-${id}`)?.value??existing.quotes_target??0;
-      if(currentProfile.role==='supervisor'&&(!Number.isInteger(Number(contracts))||Number(contracts)<0||!Number.isInteger(Number(quotes))||Number(quotes)<0)){toast('Informe metas inteiras iguais ou maiores que zero.');return;}
-      reportDrafts.set(id,{consultants:consultants.join('\n'),observation,contracts_target:contracts,quotes_target:quotes,action_plan:actionPlan});
-    }
-    const rows=[...selectedAreaIds].map(id=>{const draft=reportDrafts.get(id)||{};return {supervisor_id:currentUser.id,area_id:id,area_name:featurePlaceName(features.find(f=>featureId(f)===id)||{}),action_date:date,consultants:(draft.consultants||'').split(/[\n,;]/).map(x=>x.trim()).filter(Boolean),contracts_target:currentProfile.role==='supervisor'?Number(draft.contracts_target||0):null,quotes_target:currentProfile.role==='supervisor'?Number(draft.quotes_target||0):null,action_plan:currentProfile.role==='supervisor'?(draft.action_plan||'').trim():null,observation:(draft.observation||'').trim()};});
-    const {error}=await supabaseClient.from('action_reports').upsert(rows,{onConflict:'supervisor_id,area_id,action_date'});
-    if(error){console.error(error);toast(`Não foi possível salvar o relato: ${error.message}`);return;}
-    const count=selectedAreaIds.size; selectedAreaIds.clear(); rows.forEach(row=>reportDrafts.delete(row.area_id)); $('reportEditor').hidden=true;
-    updateSelectionCount(); await refreshReports(); toast(`Ação registrada em ${count} ${count===1?'bairro':'bairros'}.`);
+    const id=[...selectedAreaIds][0],draft=draftForArea(id),team=state.teams.find(item=>item.id===draft.team_id&&item.supervisor_id===currentUser.id),consultant=(draft.consultant_name||'').trim(),roster=team?.reps||[];
+    if(!team){toast('Selecione uma equipe sua para este compromisso.');return;}
+    if(!consultant||!roster.includes(consultant)){$(`consultant-${id}`)?.focus();toast('Selecione um consultor cadastrado nesta equipe.');return;}
+    const actionPlan=($(`action-plan-${id}`)?.value||'').trim();
+    if(!actionPlan){$(`action-plan-${id}`)?.focus();toast('Descreva a ação que será executada pelo consultor.');return;}
+    const contracts=$(`contracts-${id}`)?.value,quotes=$(`quotes-${id}`)?.value;
+    if(contracts===''||quotes===''||!Number.isInteger(Number(contracts))||Number(contracts)<0||!Number.isInteger(Number(quotes))||Number(quotes)<0){toast('Informe compromissos inteiros iguais ou maiores que zero.');return;}
+    const feature=features.find(item=>featureId(item)===id),row={supervisor_id:currentUser.id,team_id:team.id,consultant_name:consultant,area_id:id,area_name:featurePlaceName(feature||{}),action_date:date,consultants:[consultant],contracts_target:Number(contracts),quotes_target:Number(quotes),action_plan:actionPlan,observation:($(`observation-${id}`)?.value||'').trim()};
+    const {error}=await supabaseClient.from('action_reports').upsert(row,{onConflict:'supervisor_id,team_id,consultant_name,area_id,action_date'});
+    if(error){console.error(error);toast(`Não foi possível salvar o compromisso: ${error.message}`);return;}
+    selectedAreaIds.clear();reportDrafts.delete(id);$('reportEditor').hidden=true;
+    updateSelectionCount();await refreshReports();toast(`Compromisso de ${consultant} registrado em ${featurePlaceName(feature||{})}.`);
   }
   async function uploadProfilePhoto(event) {
     const file=event.target.files?.[0]; if(!file)return;
@@ -458,12 +479,12 @@
     $('passwordDialog').close();$('passwordForm').reset();toast('Senha atualizada.');
   }
   async function applySession(session) {
-    if(!session){currentUser=null;currentProfile=null;actionReports=[];selectedAreaIds.clear();if(reportsChannel)supabaseClient.removeChannel(reportsChannel);reportMarkers?.clearLayers();if(geoLayer)geoLayer.setStyle(layerStyle);$('authArea').innerHTML='';$('managerReports').hidden=true;$('fieldActions').hidden=true;showAuth();return;}
+    if(!session){currentUser=null;currentProfile=null;state={teams:[],assignments:{}};actionReports=[];selectedAreaIds.clear();reportDrafts.clear();if(reportsChannel)supabaseClient.removeChannel(reportsChannel);reportMarkers?.clearLayers();if(geoLayer)geoLayer.setStyle(layerStyle);$('authArea').innerHTML='';$('managerReports').hidden=true;$('fieldActions').hidden=true;renderTeams();renderAreas();renderStats();showAuth();return;}
     currentUser=session.user;
     const {data,error}=await supabaseClient.from('profiles').select('*').eq('user_id',currentUser.id).maybeSingle();
     if(error||!data||!['admin','supervisor'].includes(data.role)){accessNotice='Acesso restrito ao gerente e aos supervisores.';await supabaseClient.auth.signOut();showAuth();return;}
     accessNotice='';currentProfile=data;
-    try{await loadTeamsFromBackend();}catch(teamError){console.error(teamError);toast('Não foi possível carregar as equipes compartilhadas.');}
+    try{await loadTeamsFromBackend();const assignmentsResult=await loadAssignmentsFromBackend();if(assignmentsResult.error)throw assignmentsResult.error;}catch(teamError){console.error(teamError);toast('Não foi possível carregar equipes e divisões compartilhadas.');}
     await renderAccount();
     renderTeams();
     if(!$('loginDialog').open){} else $('loginDialog').close();
@@ -471,7 +492,7 @@
     renderRolePanels(profiles); await refreshReports();
     $('actionDate').value=localDateValue();
     if(reportsChannel)supabaseClient.removeChannel(reportsChannel);
-    reportsChannel=supabaseClient.channel('confiauto-action-reports').on('postgres_changes',{event:'*',schema:'public',table:'action_reports'},()=>refreshReports()).subscribe();
+    reportsChannel=supabaseClient.channel('confiauto-action-reports').on('postgres_changes',{event:'*',schema:'public',table:'action_reports'},()=>refreshReports()).on('postgres_changes',{event:'*',schema:'public',table:'area_team_assignments'},async()=>{try{await loadAssignmentsFromBackend();repaint();}catch(error){console.error(error);}}).subscribe();
   }
   function initAuth() {
     wire();
@@ -495,8 +516,8 @@
     $('saveActionReport').addEventListener('click',submitActionReport);
     $('exportDailyReport').addEventListener('click',exportDailyReport);
     $('actionDate').addEventListener('change',()=>{reportDrafts.clear();renderSelectedAreaInputs();});
-    $('toggleReportMode').addEventListener('click',()=>{$('reportEditor').hidden=false;$('searchInput').focus();toast('Toque nos bairros do mapa para selecionar a área da ação.');});
-    $('clearSelection').addEventListener('click',()=>{selectedAreaIds.clear();updateSelectionCount();});
+    $('toggleReportMode').addEventListener('click',()=>{$('reportEditor').hidden=false;$('searchInput').focus();toast('Toque em um bairro no mapa para cadastrar um compromisso individual.');});
+    $('clearSelection').addEventListener('click',()=>{selectedAreaIds.clear();reportDrafts.clear();updateSelectionCount();});
     $('reportDateFilter').addEventListener('change',refreshReports);
     $('clearReportFilter').addEventListener('click',()=>{$('reportDateFilter').value='';refreshReports();});
     supabaseClient.auth.onAuthStateChange((event,session)=>{if(event!=='INITIAL_SESSION')queueMicrotask(()=>applySession(session));});
@@ -504,6 +525,7 @@
   }
   function wire() {
     $('addTeamBtn').addEventListener('click',()=>openTeamDialog());
+    $('saveAssignBtn').addEventListener('click',()=>saveAreaAssignments());
     $('addConsultantBtn').addEventListener('click',()=>appendConsultantRow());
     $('consultantForm').addEventListener('submit',saveConsultants);
     $('teamForm').addEventListener('submit',async e=>{
@@ -524,7 +546,6 @@
     $('fullscreenBtn').addEventListener('click',()=>{const el=$('.map-panel');if(!document.fullscreenElement)el.requestFullscreen?.();else document.exitFullscreen?.();setTimeout(()=>map.invalidateSize(),250);});
     $('searchInput').addEventListener('input',e=>{search=e.target.value.trim();renderAreas();if(geoLayer)geoLayer.setStyle(layerStyle);});
     document.querySelectorAll('[data-filter]').forEach(b=>b.addEventListener('click',()=>{filter=b.dataset.filter;document.querySelectorAll('[data-filter]').forEach(x=>x.classList.toggle('active',x===b));renderAreas();if(geoLayer)geoLayer.setStyle(layerStyle);}));
-    $('cancelAssign').addEventListener('click',()=>{});
     document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();$('searchInput').focus();}});
   }
   initMap(); renderTeams(); renderStats(); loadNeighborhoods(); initAuth();
