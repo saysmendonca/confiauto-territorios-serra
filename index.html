@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
-  <link rel="stylesheet" href="styles.css?v=compromisso-individual-multiequipe-20261201" />
+  <link rel="stylesheet" href="styles.css?v=padrao-davi-mensal-20261204" />
 </head>
 <body>
   <div class="app-shell">
@@ -56,6 +56,7 @@
             <div class="sidebar-rule"></div>
             <div class="manager-report-head"><div><div class="section-kicker">ACOMPANHAMENTO</div><h2>Atividades da equipe</h2></div></div>
             <div class="report-filter-row"><input id="reportDateFilter" class="text-field" type="date" aria-label="Filtrar pela data da ação"><button id="clearReportFilter" class="text-button" type="button">Todas as datas</button></div><button id="exportDailyReport" class="button button-primary daily-export" type="button">Extrair relatório do dia</button>
+            <div class="monthly-report-box"><div class="section-kicker">NOVO MODELO · PADRÃO DAVI</div><p>Planejamento mensal exportado em planilha, com uma aba para cada equipe.</p><div class="monthly-report-controls"><label class="sr-only" for="monthlyReportMonth">Mês do planejamento</label><input id="monthlyReportMonth" class="text-field" type="month" aria-label="Mês do planejamento"><button id="exportMonthlyReport" class="button button-quiet" type="button">Extrair padrão Davi</button></div></div>
             <div id="reportFeed" class="report-feed"><div class="loading-inline">Carregando atividades…</div></div>
             <div class="manager-report-head user-list-head"><div><div class="section-kicker">ACESSOS</div><h2>Usuários de equipe</h2></div></div>
             <div id="supervisorList" class="supervisor-list"></div>
@@ -90,6 +91,6 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script src="supabase-config.js"></script>
-  <script src="app.js?v=compromisso-individual-multiequipe-20261201"></script>
+  <script src="app.js?v=padrao-davi-mensal-20261204"></script>
 </body>
 </html>
