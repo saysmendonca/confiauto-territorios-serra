@@ -238,6 +238,37 @@ begin
   end if;
 end;
 $$;
+
+-- Turn and action type captured for new individual consultant commitments.
+alter table public.action_reports
+  add column if not exists action_shift text,
+  add column if not exists action_type text;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid = 'public.action_reports'::regclass
+      and conname = 'action_reports_action_shift_check'
+  ) then
+    alter table public.action_reports
+      add constraint action_reports_action_shift_check
+      check (action_shift is null or action_shift in ('Manhã', 'Tarde'));
+  end if;
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid = 'public.action_reports'::regclass
+      and conname = 'action_reports_action_type_check'
+  ) then
+    alter table public.action_reports
+      add constraint action_reports_action_type_check
+      check (action_type is null or action_type in (
+        'Gestão', 'Prospecção Porta a Porta', 'Escritório / Funil de Vendas',
+        'Prospecção Digital', 'Ação Externa', 'Parcerias', 'Plantão', 'Outros'
+      ));
+  end if;
+end;
+$$;
 alter table public.teams add column if not exists supervisor_id uuid references auth.users(id) on delete cascade;
 alter table public.teams add column if not exists consultants text[] not null default '{}';
 create unique index if not exists teams_one_team_per_supervisor on public.teams(supervisor_id) where supervisor_id is not null;
