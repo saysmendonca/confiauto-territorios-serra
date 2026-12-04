@@ -255,6 +255,63 @@
     const csv='\ufeff'+[headers,...records].map(row=>row.map(safe).join(';')).join('\r\n');
     const blob=new Blob([csv],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`confiauto-relatorio-diario-${date}.csv`;a.click();URL.revokeObjectURL(url);toast(`Relatório diário extraído: ${rows.length} bairros.`);
   }
+  async function exportMonthlyReport() {
+    if(currentProfile?.role!=='admin')return;
+    const month=$('monthlyReportMonth').value;
+    if(!/^\d{4}-\d{2}$/.test(month)){toast('Escolha o mês do planejamento mensal.');$('monthlyReportMonth').focus();return;}
+    const [year,monthNumber]=month.split('-').map(Number),start=`${month}-01`,end=new Date(Date.UTC(year,monthNumber,1)).toISOString().slice(0,10);
+    const button=$('exportMonthlyReport');button.disabled=true;button.textContent='Preparando arquivo…';
+    try {
+      const profilesRequest=supabaseClient.from('profiles').select('user_id,full_name,role,team_id').order('full_name');
+      const monthlyRows=[];
+      for(let offset=0;;offset+=1000){
+        const {data,error}=await supabaseClient.from('action_reports').select('*').gte('action_date',start).lt('action_date',end).order('action_date',{ascending:true}).order('created_at',{ascending:true}).range(offset,offset+999);
+        if(error)throw error;
+        monthlyRows.push(...(data||[]));if((data||[]).length<1000)break;
+      }
+      const {data:profiles,error:profilesError}=await profilesRequest;if(profilesError)throw profilesError;
+      const profileById=new Map(profiles.map(profile=>[profile.user_id,profile]));
+      const byTeam=new Map(state.teams.map(team=>[team.id,[]]));
+      monthlyRows.forEach(report=>{
+        const profile=profileById.get(report.supervisor_id),teamId=report.team_id||profile?.team_id||'sem-equipe';
+        if(!byTeam.has(teamId))byTeam.set(teamId,[]);
+        byTeam.get(teamId).push({...report,profile,team:state.teams.find(team=>team.id===teamId)});
+      });
+      if(!monthlyRows.length){toast('Não há compromissos cadastrados nesse mês para exportar.');return;}
+      const escXml=value=>String(value??'').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[char]));
+      const safeSheet=(name,used)=>{let base=String(name||'Sem equipe').replace(/[\\/?*\[\]:]/g,' ').trim().slice(0,31)||'Equipe',candidate=base,i=2;while(used.has(candidate.toLowerCase())){const suffix=` (${i++})`;candidate=base.slice(0,31-suffix.length)+suffix;}used.add(candidate.toLowerCase());return candidate;};
+      const serialDate=date=>{const [y,m,d]=date.split('-').map(Number);return Math.floor(Date.UTC(y,m-1,d)/86400000)+25569;};
+      const weekOfMonth=date=>{const day=Number(date.slice(8,10)),firstWeekday=new Date(Date.UTC(year,monthNumber-1,1)).getUTCDay();return Math.ceil((day+((firstWeekday+6)%7))/7);};
+      const dayLabel=date=>new Intl.DateTimeFormat('pt-BR',{weekday:'short',timeZone:'UTC'}).format(new Date(`${date}T12:00:00Z`)).replace('.','');
+      const makeCell=(value,type='String',style='')=>value===''||value==null?'<Cell/>':`<Cell${style?` ss:StyleID="${style}"`:''}><Data ss:Type="${type}">${escXml(value)}</Data></Cell>`;
+      const makeRow=(values,style='')=>`<Row${style?` ss:StyleID="${style}"`:''}>${values.map(cell=>Array.isArray(cell)?makeCell(cell[0],cell[1],cell[2]):makeCell(cell)).join('')}</Row>`;
+      const xmlHeader='<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet" xmlns:html="http://www.w3.org/TR/REC-html40"><Styles><Style ss:ID="Default" ss:Name="Normal"><Alignment ss:Vertical="Center"/><Font ss:FontName="Aptos" ss:Size="10" ss:Color="#20384D"/></Style><Style ss:ID="Title"><Font ss:FontName="Aptos Display" ss:Size="16" ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#123B5A" ss:Pattern="Solid"/><Alignment ss:Vertical="Center"/></Style><Style ss:ID="Sub"><Font ss:Size="9" ss:Color="#64788A"/><Interior ss:Color="#F1F5F8" ss:Pattern="Solid"/><Alignment ss:WrapText="1" ss:Vertical="Center"/></Style><Style ss:ID="Header"><Font ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#2476AE" ss:Pattern="Solid"/><Alignment ss:WrapText="1" ss:Vertical="Center"/></Style><Style ss:ID="Num"><NumberFormat ss:Format="0"/><Alignment ss:Horizontal="Center" ss:Vertical="Center"/></Style><Style ss:ID="Date"><NumberFormat ss:Format="dd/mm/yyyy"/><Alignment ss:Horizontal="Center" ss:Vertical="Center"/></Style><Style ss:ID="Total"><Font ss:Bold="1" ss:Color="#123B5A"/><Interior ss:Color="#E2F2EA" ss:Pattern="Solid"/><NumberFormat ss:Format="0"/></Style></Styles>';
+      const names=new Set(['visão gerencial']),sheets=[];
+      const teamEntries=[...byTeam.entries()].sort((a,b)=>(a[1][0]?.team?.name||'Sem equipe').localeCompare(b[1][0]?.team?.name||'Sem equipe','pt-BR'));
+      const summaryRows=[['Equipe','Supervisor(es)','Compromissos','Cotações projetadas','Vendas projetadas',...Array.from({length:6},(_,i)=>[`Semana ${i+1} · cotações`,`Semana ${i+1} · vendas`]).flat()]];
+      for(const [teamId,items] of teamEntries){
+        const team=items[0]?.team,teamName=team?.name||'Sem equipe';
+        const supervisorNames=[...new Set(items.map(item=>item.profile?.full_name).filter(Boolean))].join(', ');
+        const sheetName=safeSheet(teamName,names),headers=['Data','Dia','Semana','Município / regional','Supervisor','Turno','Local / bairro','Consultor','Ação / estratégia planejada','Tipo da ação','Cotações projetadas','Vendas projetadas','Observação'];
+        const body=items.map(item=>{
+          const date=item.action_date||'',feature=features.find(f=>featureId(f)===item.area_id),municipality=feature?municipalityName(feature):((item.area_name||'').split(' · ').at(-1)||''),area=feature?featurePlaceName(feature):item.area_name;
+          return [[serialDate(date),'Number','Date'],dayLabel(date),weekOfMonth(date),municipality,item.profile?.full_name||'Supervisor','',area,item.consultant_name||(item.consultants||[]).join(', '),item.action_plan||'','', [Number(item.quotes_target||0),'Number','Num'],[Number(item.contracts_target||0),'Number','Num'],item.observation||''];
+        });
+        const totalQuotes=items.reduce((sum,item)=>sum+Number(item.quotes_target||0),0),totalSales=items.reduce((sum,item)=>sum+Number(item.contracts_target||0),0);
+        const rows=[makeRow([`CONFIAUTO · PLANEJAMENTO COMERCIAL MENSAL · ${teamName}`],'Title'),makeRow([`Padrão Davi · ${month} · ${supervisorNames||'Supervisor não informado'}`],'Sub'),makeRow(['Turno e tipo da ação ficam em branco porque ainda não são campos cadastrados no app. Vendas projetadas correspondem ao compromisso individual de contratos.'],'Sub'),makeRow(headers,'Header'),...body.map(values=>makeRow(values)),makeRow(['TOTAL DA EQUIPE','','','','','','','','','',[totalQuotes,'Number','Total'],[totalSales,'Number','Total']],'Total')];
+        sheets.push(`<Worksheet ss:Name="${escXml(sheetName)}"><Table>${rows.join('')}</Table><WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel"><FreezePanes/><FrozenNoSplit/><SplitHorizontal>4</SplitHorizontal><TopRowBottomPane>4</TopRowBottomPane><ActivePane>2</ActivePane></WorksheetOptions></Worksheet>`);
+        const weekly=Array.from({length:6},(_,i)=>items.filter(item=>weekOfMonth(item.action_date)===i+1));
+        summaryRows.push([teamName,supervisorNames,items.length,totalQuotes,totalSales,...weekly.flatMap(rows=>[rows.reduce((sum,item)=>sum+Number(item.quotes_target||0),0),rows.reduce((sum,item)=>sum+Number(item.contracts_target||0),0)])]);
+      }
+      const totals=summaryRows.slice(1).reduce((acc,row)=>{for(let i=2;i<row.length;i++)acc[i]=(acc[i]||0)+Number(row[i]||0);return acc;},{});
+      summaryRows.push(['TOTAL REGIONAL','',totals[2]||0,totals[3]||0,totals[4]||0,...Array.from({length:12},(_,i)=>totals[i+5]||0)]);
+      const summarySheet=`<Worksheet ss:Name="Visão gerencial"><Table>${makeRow(['CONFIAUTO · VISÃO GERENCIAL MENSAL · PADRÃO DAVI'],'Title')}${makeRow([`Mês de referência: ${month} · totais consolidados por equipe`],'Sub')}${makeRow(summaryRows[0],'Header')}${summaryRows.slice(1).map((row,index)=>makeRow(row.map((value,column)=>column>=2?[value,'Number',index===summaryRows.length-2?'Total':'Num']:value),index===summaryRows.length-2?'Total':'')).join('')}</Table><WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel"><FreezePanes/><FrozenNoSplit/><SplitHorizontal>3</SplitHorizontal><TopRowBottomPane>3</TopRowBottomPane><ActivePane>2</ActivePane></WorksheetOptions></Worksheet>`;
+      const workbook=`${xmlHeader}<Worksheet ss:Name="Visão gerencial">${summarySheet.split('<Worksheet ss:Name="Visão gerencial">')[1].split('</Worksheet>')[0]}</Worksheet>${sheets.join('')}</Workbook>`;
+      const blob=new Blob([workbook],{type:'application/vnd.ms-excel;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`confiauto-planejamento-mensal-padrao-davi-${month}.xls`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+      toast(`Padrão Davi extraído com ${teamEntries.length} equipes e ${monthlyRows.length} compromissos.`);
+    } catch(error){console.error(error);toast('Não foi possível extrair o planejamento mensal. Tente novamente.');}
+    finally{button.disabled=false;button.textContent='Extrair padrão Davi';}
+  }
   function backendConfigured() {
     const cfg=window.CONFIAUTO_SUPABASE_CONFIG||{};
     return !!(window.supabase?.createClient && /^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(cfg.url||'') && cfg.anonKey && !cfg.anonKey.includes('COLE_'));
@@ -542,6 +599,7 @@
       await loadTeamsFromBackend();await renderAccount();$('teamDialog').close();renderTeams();renderRolePanels([]);toast(existing?'Equipe atualizada.':'Equipe criada.');
     });
     $('exportBtn').addEventListener('click',exportCsv); $('printBtn').addEventListener('click',()=>window.print());
+    $('monthlyReportMonth').value=localDateValue().slice(0,7); $('exportMonthlyReport').addEventListener('click',exportMonthlyReport);
     $('recenterBtn').addEventListener('click',()=>geoLayer?map.fitBounds(geoLayer.getBounds(),{padding:[28,28],maxZoom:12}):map.setView(CENTER,10.5));
     $('fullscreenBtn').addEventListener('click',()=>{const el=$('.map-panel');if(!document.fullscreenElement)el.requestFullscreen?.();else document.exitFullscreen?.();setTimeout(()=>map.invalidateSize(),250);});
     $('searchInput').addEventListener('input',e=>{search=e.target.value.trim();renderAreas();if(geoLayer)geoLayer.setStyle(layerStyle);});
