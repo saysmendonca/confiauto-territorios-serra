@@ -6,6 +6,8 @@
   const CENTER = [-20.22, -40.34];
   try { localStorage.removeItem('confiauto-serra-territorios-v1'); } catch (e) { /* private browsing storage may be unavailable */ }
   const PALETTE = ['#2563eb','#e11d48','#059669','#7c3aed','#ea580c','#0891b2','#a16207','#db2777','#4d7c0f','#475569'];
+  const ACTION_SHIFTS = ['Manhã','Tarde'];
+  const ACTION_TYPES = ['Gestão','Prospecção Porta a Porta','Escritório / Funil de Vendas','Prospecção Digital','Ação Externa','Parcerias','Plantão','Outros'];
   let state = readState();
   let map, geoLayer, features = [], featureById = new Map(), currentArea = null, assignDraftTeamIds = new Set(), selectedColor = PALETTE[0], filter = 'all', search = '';
   let supabaseClient = null, currentUser = null, currentProfile = null, actionReports = [], selectedAreaIds = new Set(), reportDrafts = new Map(), profileCache = new Map(), reportsChannel = null, reportMarkers = null, accessNotice = '';
@@ -245,13 +247,13 @@
     const rows=actionReports.filter(report=>report.action_date===date);
     if(!rows.length){toast('Não há programações registradas nesta data.');return;}
     const safe=value=>{const text=String(value??'');return '"'+(/^[=+\-@]/.test(text)?"'":"")+text.replaceAll('"','""')+'"';};
-    const headers=['Data','Município','Bairro / região','Supervisor','Equipe','Consultor','Compromisso de contratos','Compromisso de cotações','Ação planejada','Observação'];
+    const headers=['Data','Município','Bairro / região','Supervisor','Equipe','Consultor','Turno','Tipo da ação','Compromisso de contratos','Compromisso de cotações','Ação planejada','Observação'];
     const records=rows.map(report=>{
       const feature=features.find(item=>featureId(item)===report.area_id),team=state.teams.find(item=>item.id===report.team_id)||state.teams.find(item=>item.id===report.profile?.team_id);
-      return [new Date(`${date}T12:00:00`).toLocaleDateString('pt-BR'),municipalityName(feature||{}),report.area_name,report.profile?.full_name||'Supervisor',team?.name||'Sem equipe',report.consultant_name||(report.consultants||[]).join(', '),report.contracts_target??'',report.quotes_target??'',report.action_plan||'',report.observation||''];
+      return [new Date(`${date}T12:00:00`).toLocaleDateString('pt-BR'),municipalityName(feature||{}),report.area_name,report.profile?.full_name||'Supervisor',team?.name||'Sem equipe',report.consultant_name||(report.consultants||[]).join(', '),report.action_shift||'',report.action_type||'',report.contracts_target??'',report.quotes_target??'',report.action_plan||'',report.observation||''];
     });
     const totalContracts=rows.reduce((sum,report)=>sum+Number(report.contracts_target||0),0),totalQuotes=rows.reduce((sum,report)=>sum+Number(report.quotes_target||0),0);
-    records.push(['TOTAL DO DIA','','','','','',''+totalContracts,''+totalQuotes,'','']);
+    records.push(['TOTAL DO DIA','','','','','','','', ''+totalContracts,''+totalQuotes,'','']);
     const csv='\ufeff'+[headers,...records].map(row=>row.map(safe).join(';')).join('\r\n');
     const blob=new Blob([csv],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`confiauto-relatorio-diario-${date}.csv`;a.click();URL.revokeObjectURL(url);toast(`Relatório diário extraído: ${rows.length} bairros.`);
   }
@@ -295,10 +297,10 @@
         const sheetName=safeSheet(teamName,names),headers=['Data','Dia','Semana','Município / regional','Supervisor','Turno','Local / bairro','Consultor','Ação / estratégia planejada','Tipo da ação','Cotações projetadas','Vendas projetadas','Observação'];
         const body=items.map(item=>{
           const date=item.action_date||'',feature=features.find(f=>featureId(f)===item.area_id),municipality=feature?municipalityName(feature):((item.area_name||'').split(' · ').at(-1)||''),area=feature?featurePlaceName(feature):item.area_name;
-          return [[serialDate(date),'Number','Date'],dayLabel(date),weekOfMonth(date),municipality,item.profile?.full_name||'Supervisor','',area,item.consultant_name||(item.consultants||[]).join(', '),item.action_plan||'','', [Number(item.quotes_target||0),'Number','Num'],[Number(item.contracts_target||0),'Number','Num'],item.observation||''];
+          return [[serialDate(date),'Number','Date'],dayLabel(date),weekOfMonth(date),municipality,item.profile?.full_name||'Supervisor',item.action_shift||'',area,item.consultant_name||(item.consultants||[]).join(', '),item.action_plan||'',item.action_type||'', [Number(item.quotes_target||0),'Number','Num'],[Number(item.contracts_target||0),'Number','Num'],item.observation||''];
         });
         const totalQuotes=items.reduce((sum,item)=>sum+Number(item.quotes_target||0),0),totalSales=items.reduce((sum,item)=>sum+Number(item.contracts_target||0),0);
-        const rows=[makeRow([`CONFIAUTO · PLANEJAMENTO COMERCIAL MENSAL · ${teamName}`],'Title'),makeRow([`Padrão Davi · ${month} · ${supervisorNames||'Supervisor não informado'}`],'Sub'),makeRow(['Turno e tipo da ação ficam em branco porque ainda não são campos cadastrados no app. Vendas projetadas correspondem ao compromisso individual de contratos.'],'Sub'),makeRow(headers,'Header'),...body.map(values=>makeRow(values)),makeRow(['TOTAL DA EQUIPE','','','','','','','','','',[totalQuotes,'Number','Total'],[totalSales,'Number','Total']],'Total')];
+        const rows=[makeRow([`CONFIAUTO · PLANEJAMENTO COMERCIAL MENSAL · ${teamName}`],'Title'),makeRow([`Padrão Davi · ${month} · ${supervisorNames||'Supervisor não informado'}`],'Sub'),makeRow(['Compromissos antigos, feitos antes da inclusão dos campos, podem estar sem turno e tipo de ação. Vendas projetadas correspondem ao compromisso individual de contratos.'],'Sub'),makeRow(headers,'Header'),...body.map(values=>makeRow(values)),makeRow(['TOTAL DA EQUIPE','','','','','','','','','',[totalQuotes,'Number','Total'],[totalSales,'Number','Total'],''],'Total')];
         sheets.push(`<Worksheet ss:Name="${escXml(sheetName)}"><Table>${rows.join('')}</Table><WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel"><FreezePanes/><FrozenNoSplit/><SplitHorizontal>4</SplitHorizontal><TopRowBottomPane>4</TopRowBottomPane><ActivePane>2</ActivePane></WorksheetOptions></Worksheet>`);
         const weekly=Array.from({length:6},(_,i)=>items.filter(item=>weekOfMonth(item.action_date)===i+1));
         summaryRows.push([teamName,supervisorNames,items.length,totalQuotes,totalSales,...weekly.flatMap(rows=>[rows.reduce((sum,item)=>sum+Number(item.quotes_target||0),0),rows.reduce((sum,item)=>sum+Number(item.contracts_target||0),0)])]);
@@ -386,7 +388,8 @@
       const team=state.teams.find(t=>t.id===report.team_id)||state.teams.find(t=>t.id===report.profile?.team_id);
       const names=report.consultant_name||(report.consultants||[]).join(', ')||'Sem consultor informado';
       const commitments=report.contracts_target!=null||report.quotes_target!=null?`<span class="report-consultants">Meta: ${Number(report.contracts_target||0)} contratos · ${Number(report.quotes_target||0)} cotações</span>`:'';
-      return `<button class="report-card" type="button" data-report-id="${esc(report.id)}"><span class="report-card-top"><strong>${esc(report.area_name)}</strong><time>${esc(new Date(`${report.action_date}T12:00:00`).toLocaleDateString('pt-BR'))}</time></span><span class="report-person">${esc(team?.name||'Sem equipe')} · Resp.: ${esc(report.profile?.full_name||'Supervisor')}</span><span class="report-consultants"><b>Consultor:</b> ${esc(names)}</span>${commitments}${report.action_plan?`<span class="report-observation"><b>Ação:</b> ${esc(report.action_plan)}</span>`:''}${report.observation?`<span class="report-observation">${esc(report.observation)}</span>`:''}</button>`;
+      const actionMeta=[report.action_shift,report.action_type].filter(Boolean).join(' · ');
+      return `<button class="report-card" type="button" data-report-id="${esc(report.id)}"><span class="report-card-top"><strong>${esc(report.area_name)}</strong><time>${esc(new Date(`${report.action_date}T12:00:00`).toLocaleDateString('pt-BR'))}</time></span><span class="report-person">${esc(team?.name||'Sem equipe')} · Resp.: ${esc(report.profile?.full_name||'Supervisor')}</span><span class="report-consultants"><b>Consultor:</b> ${esc(names)}</span>${actionMeta?`<span class="report-consultants"><b>${esc(actionMeta)}</b></span>`:''}${commitments}${report.action_plan?`<span class="report-observation"><b>Ação:</b> ${esc(report.action_plan)}</span>`:''}${report.observation?`<span class="report-observation">${esc(report.observation)}</span>`:''}</button>`;
     }).join('');
     feed.querySelectorAll('[data-report-id]').forEach(btn=>btn.addEventListener('click',()=>openReportDetail(actionReports.find(r=>r.id===btn.dataset.reportId))));
   }
@@ -414,7 +417,7 @@
     const team=state.teams.find(t=>t.id===report.team_id)||state.teams.find(t=>t.id===report.profile?.team_id);
     $('reportDetailArea').textContent=report.area_name;
     const consultant=report.consultant_name||(report.consultants||[]).join(', ');
-    $('reportDetailBody').innerHTML=`<div class="detail-line"><span>Data da atividade</span><strong>${esc(new Date(`${report.action_date}T12:00:00`).toLocaleDateString('pt-BR'))}</strong></div><div class="detail-line"><span>Consultor</span><strong>${esc(consultant||'—')}</strong></div><div class="detail-line"><span>Equipe</span><strong>${esc(team?.name||'Sem equipe')}</strong></div><div class="detail-line"><span>Registrado por</span><strong>${esc(report.profile?.full_name||'—')}</strong></div>${report.contracts_target!=null?`<div class="detail-line"><span>Compromisso de contratos</span><strong>${Number(report.contracts_target)}</strong></div>`:''}${report.quotes_target!=null?`<div class="detail-line"><span>Compromisso de cotações</span><strong>${Number(report.quotes_target)}</strong></div>`:''}${report.action_plan?`<div class="detail-block"><span>Ação programada para o dia</span><p>${esc(report.action_plan)}</p></div>`:''}${report.observation?`<div class="detail-block"><span>Observação para o gerente</span><p>${esc(report.observation)}</p></div>`:''}`;
+    $('reportDetailBody').innerHTML=`<div class="detail-line"><span>Data da atividade</span><strong>${esc(new Date(`${report.action_date}T12:00:00`).toLocaleDateString('pt-BR'))}</strong></div><div class="detail-line"><span>Consultor</span><strong>${esc(consultant||'—')}</strong></div><div class="detail-line"><span>Equipe</span><strong>${esc(team?.name||'Sem equipe')}</strong></div><div class="detail-line"><span>Registrado por</span><strong>${esc(report.profile?.full_name||'—')}</strong></div>${report.action_shift?`<div class="detail-line"><span>Turno</span><strong>${esc(report.action_shift)}</strong></div>`:''}${report.action_type?`<div class="detail-line"><span>Tipo da ação</span><strong>${esc(report.action_type)}</strong></div>`:''}${report.contracts_target!=null?`<div class="detail-line"><span>Compromisso de contratos</span><strong>${Number(report.contracts_target)}</strong></div>`:''}${report.quotes_target!=null?`<div class="detail-line"><span>Compromisso de cotações</span><strong>${Number(report.quotes_target)}</strong></div>`:''}${report.action_plan?`<div class="detail-block"><span>Ação programada para o dia</span><p>${esc(report.action_plan)}</p></div>`:''}${report.observation?`<div class="detail-block"><span>Observação para o gerente</span><p>${esc(report.observation)}</p></div>`:''}`;
     $('reportDetailDialog').showModal();
   }
   function renderRolePanels(profiles=[]) {
@@ -429,7 +432,7 @@
       $('fieldHelp').textContent='';
       renderSupervisorList(profiles);
     } else if(supervisor) {
-      $('fieldHelp').textContent=currentProfile.team_id?`Cadastre um compromisso por vez: escolha o bairro, a equipe, um consultor e as metas individuais.`:'Crie sua equipe e cadastre os consultores para começar a programar as ações.';
+      $('fieldHelp').textContent=currentProfile.team_id?`Cadastre um compromisso por vez: escolha bairro, equipe, consultor, turno, tipo da ação e metas individuais.`:'Crie sua equipe e cadastre os consultores para começar a programar as ações.';
       $('toggleReportMode').disabled=!currentProfile.team_id;
     } else if(consultant) {
       $('fieldHelp').textContent='Escolha seu bairro de atuação, a data e descreva sua programação. O registro aparecerá no mapa para sua equipe.';
@@ -446,7 +449,7 @@
   function draftForArea(id) {
     if(reportDrafts.has(id))return reportDrafts.get(id);
     const team=state.teams.find(item=>item.supervisor_id===currentUser?.id);
-    return {team_id:team?.id||'',consultant_name:'',observation:'',contracts_target:0,quotes_target:0,action_plan:''};
+    return {team_id:team?.id||'',consultant_name:'',observation:'',contracts_target:0,quotes_target:0,action_plan:'',action_shift:'',action_type:''};
   }
   function renderSelectedAreaInputs() {
     const wrapper=$('selectedAreaInputs');
@@ -457,16 +460,19 @@
       const teams=state.teams.filter(team=>team.supervisor_id===currentUser?.id),selectedTeam=teams.find(team=>team.id===draft.team_id)||teams[0],roster=selectedTeam?.reps||[];
       const teamOptions=teams.map(team=>`<option value="${esc(team.id)}" ${selectedTeam?.id===team.id?'selected':''}>${esc(team.name)}</option>`).join('');
       const consultantOptions=roster.map(person=>`<option value="${esc(person)}" ${draft.consultant_name===person?'selected':''}>${esc(person)}</option>`).join('');
-      return `<section class="area-report-draft"><strong>${esc(name)}</strong><p class="dialog-copy individual-hint">Este formulário registra o compromisso de um consultor. Para outra pessoa, salve e cadastre o próximo.</p><label class="field-label" for="team-${esc(id)}">Equipe</label><select class="text-field" id="team-${esc(id)}" ${teams.length<=1?'disabled':''}>${teamOptions||'<option value="">Nenhuma equipe</option>'}</select><label class="field-label" for="consultant-${esc(id)}">Consultor</label><select class="text-field" id="consultant-${esc(id)}" ${roster.length?'':'disabled'}><option value="">Selecione um consultor</option>${consultantOptions}</select>${!roster.length?'<p class="roster-empty">Cadastre consultores na equipe selecionada antes de lançar o compromisso.</p>':''}<div class="commitment-grid"><label class="field-label" for="contracts-${esc(id)}">Contratos previstos</label><input class="text-field" id="contracts-${esc(id)}" type="number" min="0" step="1" value="${esc(draft.contracts_target)}"><label class="field-label" for="quotes-${esc(id)}">Cotações previstas</label><input class="text-field" id="quotes-${esc(id)}" type="number" min="0" step="1" value="${esc(draft.quotes_target)}"></div><label class="field-label" for="action-plan-${esc(id)}">Ação que será executada no dia</label><textarea class="text-field textarea" id="action-plan-${esc(id)}" rows="3" maxlength="1500" placeholder="Ex.: prospecção em empresas, visitas agendadas, retorno de cotações...">${esc(draft.action_plan)}</textarea><label class="field-label" for="observation-${esc(id)}">Observação para o gerente (opcional)</label><textarea class="text-field textarea" id="observation-${esc(id)}" rows="2" maxlength="1500" placeholder="Informações adicionais do compromisso">${esc(draft.observation)}</textarea></section>`;
+      const shiftOptions=ACTION_SHIFTS.map(option=>`<option value="${esc(option)}" ${draft.action_shift===option?'selected':''}>${esc(option)}</option>`).join('');
+      const typeOptions=ACTION_TYPES.map(option=>`<option value="${esc(option)}" ${draft.action_type===option?'selected':''}>${esc(option)}</option>`).join('');
+      return `<section class="area-report-draft"><strong>${esc(name)}</strong><p class="dialog-copy individual-hint">Este formulário registra o compromisso de um consultor. Para outra pessoa, salve e cadastre o próximo.</p><label class="field-label" for="team-${esc(id)}">Equipe</label><select class="text-field" id="team-${esc(id)}" ${teams.length<=1?'disabled':''}>${teamOptions||'<option value="">Nenhuma equipe</option>'}</select><label class="field-label" for="consultant-${esc(id)}">Consultor</label><select class="text-field" id="consultant-${esc(id)}" ${roster.length?'':'disabled'}><option value="">Selecione um consultor</option>${consultantOptions}</select>${!roster.length?'<p class="roster-empty">Cadastre consultores na equipe selecionada antes de lançar o compromisso.</p>':''}<div class="commitment-grid"><label class="field-label" for="shift-${esc(id)}">Turno</label><select class="text-field" id="shift-${esc(id)}" required><option value="">Selecione o turno</option>${shiftOptions}</select><label class="field-label" for="type-${esc(id)}">Tipo da ação</label><select class="text-field" id="type-${esc(id)}" required><option value="">Selecione o tipo</option>${typeOptions}</select><label class="field-label" for="contracts-${esc(id)}">Contratos previstos</label><input class="text-field" id="contracts-${esc(id)}" type="number" min="0" step="1" value="${esc(draft.contracts_target)}"><label class="field-label" for="quotes-${esc(id)}">Cotações previstas</label><input class="text-field" id="quotes-${esc(id)}" type="number" min="0" step="1" value="${esc(draft.quotes_target)}"></div><label class="field-label" for="action-plan-${esc(id)}">Ação que será executada no dia</label><textarea class="text-field textarea" id="action-plan-${esc(id)}" rows="3" maxlength="1500" placeholder="Ex.: prospecção em empresas, visitas agendadas, retorno de cotações...">${esc(draft.action_plan)}</textarea><label class="field-label" for="observation-${esc(id)}">Observação para o gerente (opcional)</label><textarea class="text-field textarea" id="observation-${esc(id)}" rows="2" maxlength="1500" placeholder="Informações adicionais do compromisso">${esc(draft.observation)}</textarea></section>`;
     }).join('');
     selectedAreaIds.forEach(id=>{
-      const teamSelect=$(`team-${id}`),consultantSelect=$(`consultant-${id}`),observation=$(`observation-${id}`),contracts=$(`contracts-${id}`),quotes=$(`quotes-${id}`),actionPlan=$(`action-plan-${id}`);
-      const update=()=>reportDrafts.set(id,{team_id:teamSelect?.value||'',consultant_name:consultantSelect?.value||'',observation:observation?.value||'',contracts_target:contracts?.value??0,quotes_target:quotes?.value??0,action_plan:actionPlan?.value||''});
+      const teamSelect=$(`team-${id}`),consultantSelect=$(`consultant-${id}`),shiftSelect=$(`shift-${id}`),typeSelect=$(`type-${id}`),observation=$(`observation-${id}`),contracts=$(`contracts-${id}`),quotes=$(`quotes-${id}`),actionPlan=$(`action-plan-${id}`);
+      const update=()=>reportDrafts.set(id,{team_id:teamSelect?.value||'',consultant_name:consultantSelect?.value||'',action_shift:shiftSelect?.value||'',action_type:typeSelect?.value||'',observation:observation?.value||'',contracts_target:contracts?.value??0,quotes_target:quotes?.value??0,action_plan:actionPlan?.value||''});
       teamSelect?.addEventListener('change',()=>{update();const draft=reportDrafts.get(id);draft.consultant_name='';renderSelectedAreaInputs();});
       consultantSelect?.addEventListener('change',()=>{
         update();const saved=actionReports.find(report=>report.action_date===$('actionDate').value&&report.area_id===id&&report.team_id===teamSelect?.value&&report.consultant_name===consultantSelect.value);
-        if(saved){contracts.value=saved.contracts_target??0;quotes.value=saved.quotes_target??0;actionPlan.value=saved.action_plan||'';observation.value=saved.observation||'';update();}
+        if(saved){contracts.value=saved.contracts_target??0;quotes.value=saved.quotes_target??0;actionPlan.value=saved.action_plan||'';observation.value=saved.observation||'';shiftSelect.value=saved.action_shift||'';typeSelect.value=saved.action_type||'';update();}
       });
+      [shiftSelect,typeSelect].forEach(input=>input?.addEventListener('change',update));
       [observation,contracts,quotes,actionPlan].forEach(input=>input?.addEventListener('input',update));
     });
   }
@@ -483,11 +489,14 @@
     const id=[...selectedAreaIds][0],draft=draftForArea(id),team=state.teams.find(item=>item.id===draft.team_id&&item.supervisor_id===currentUser.id),consultant=(draft.consultant_name||'').trim(),roster=team?.reps||[];
     if(!team){toast('Selecione uma equipe sua para este compromisso.');return;}
     if(!consultant||!roster.includes(consultant)){$(`consultant-${id}`)?.focus();toast('Selecione um consultor cadastrado nesta equipe.');return;}
+    const actionShift=$(`shift-${id}`)?.value||'',actionType=$(`type-${id}`)?.value||'';
+    if(!ACTION_SHIFTS.includes(actionShift)){$(`shift-${id}`)?.focus();toast('Selecione o turno da ação.');return;}
+    if(!ACTION_TYPES.includes(actionType)){$(`type-${id}`)?.focus();toast('Selecione o tipo da ação.');return;}
     const actionPlan=($(`action-plan-${id}`)?.value||'').trim();
     if(!actionPlan){$(`action-plan-${id}`)?.focus();toast('Descreva a ação que será executada pelo consultor.');return;}
     const contracts=$(`contracts-${id}`)?.value,quotes=$(`quotes-${id}`)?.value;
     if(contracts===''||quotes===''||!Number.isInteger(Number(contracts))||Number(contracts)<0||!Number.isInteger(Number(quotes))||Number(quotes)<0){toast('Informe compromissos inteiros iguais ou maiores que zero.');return;}
-    const feature=features.find(item=>featureId(item)===id),row={supervisor_id:currentUser.id,team_id:team.id,consultant_name:consultant,area_id:id,area_name:featurePlaceName(feature||{}),action_date:date,consultants:[consultant],contracts_target:Number(contracts),quotes_target:Number(quotes),action_plan:actionPlan,observation:($(`observation-${id}`)?.value||'').trim()};
+    const feature=features.find(item=>featureId(item)===id),row={supervisor_id:currentUser.id,team_id:team.id,consultant_name:consultant,area_id:id,area_name:featurePlaceName(feature||{}),action_date:date,consultants:[consultant],action_shift:actionShift,action_type:actionType,contracts_target:Number(contracts),quotes_target:Number(quotes),action_plan:actionPlan,observation:($(`observation-${id}`)?.value||'').trim()};
     const {error}=await supabaseClient.from('action_reports').upsert(row,{onConflict:'supervisor_id,team_id,consultant_name,area_id,action_date'});
     if(error){console.error(error);toast(`Não foi possível salvar o compromisso: ${error.message}`);return;}
     selectedAreaIds.clear();reportDrafts.delete(id);$('reportEditor').hidden=true;
