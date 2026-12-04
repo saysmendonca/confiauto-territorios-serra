@@ -29,3 +29,4 @@
 .team-choice.selected span:after{content:' · selecionada';font-size:8px;color:#248458;font-weight:700}
 .individual-hint{margin:5px 0 8px;line-height:1.45}
 .area-report-draft select.text-field{min-height:36px}
+.monthly-report-box{margin:2px 0 13px;padding:10px;border:1px solid #dce8ef;border-radius:9px;background:#f6fafc}.monthly-report-box .section-kicker{color:#1976a9;font-size:8px}.monthly-report-box p{margin:5px 0 8px;color:#708392;font-size:9px;line-height:1.4}.monthly-report-controls{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:center}.monthly-report-controls .text-field{min-width:0;padding:8px;font-size:9px}.monthly-report-controls .button{padding:8px 9px;font-size:8px;white-space:nowrap}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
